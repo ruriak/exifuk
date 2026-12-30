@@ -10,6 +10,8 @@ the Fujifilm X recipe decoded from the MakerNote is shown read-only. Saving rewr
 only the JPEG `APP1` (EXIF) segment, so the compressed image stream is never
 re-encoded and stays bit-for-bit identical.
 
+![EXIFUK desktop window with a Fujifilm X-Pro3 JPEG](docs/screenshot.jpg)
+
 ## Features
 
 - **50/50 dark desktop layout** built with the native Blood `ui` package.
