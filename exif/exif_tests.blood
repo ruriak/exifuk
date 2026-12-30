@@ -1,0 +1,194 @@
+namespace exifuk
+
+// Synthetic Fujifilm JPEG builder + EXIF round-trip tests.
+
+fn push_u16_le(mut v: Vec<u8>, x: u16) {
+    v.push_byte(x.to_u8())
+    v.push_byte((x >> 8).to_u8())
+}
+
+fn push_u32_le(mut v: Vec<u8>, x: u32) {
+    v.push_byte(x.to_u8())
+    v.push_byte((x >> 8).to_u8())
+    v.push_byte((x >> 16).to_u8())
+    v.push_byte((x >> 24).to_u8())
+}
+
+fn patch_u32_le(mut v: Vec<u8>, off: u64, x: u32) {
+    v[off] = x.to_u8()
+    v[off + 1] = (x >> 8).to_u8()
+    v[off + 2] = (x >> 16).to_u8()
+    v[off + 3] = (x >> 24).to_u8()
+}
+
+fn push_entry(mut t: Vec<u8>, tag: u16, type_code: u16, count: u32, inline_value: u32) -> u64 {
+    let pos = t.len()
+    push_u16_le(mut t, tag)
+    push_u16_le(mut t, type_code)
+    push_u32_le(mut t, count)
+    push_u32_le(mut t, inline_value)
+    pos
+}
+
+fn build_fuji_maker() -> Vec<u8> {
+    let m: Vec<u8> = []
+    m.push_bytes(b"FUJIFILM")
+    push_u32_le(mut m, 12u32)
+    push_u16_le(mut m, 7u16)
+    let quality_entry = push_entry(mut m, 0x1000u16, 2u16, 5u32, 0u32)
+    let _ = push_entry(mut m, 0x1001u16, 3u16, 1u32, 3u32)
+    let _ = push_entry(mut m, 0x1002u16, 3u16, 1u32, 0x100u32)
+    let _ = push_entry(mut m, 0x1047u16, 9u16, 1u32, 32u32)
+    let _ = push_entry(mut m, 0x1048u16, 9u16, 1u32, 64u32)
+    let _ = push_entry(mut m, 0x1400u16, 3u16, 1u32, 1u32)
+    let _ = push_entry(mut m, 0x1401u16, 3u16, 1u32, 0x600u32)
+    push_u32_le(mut m, 0u32)
+    let data_off = m.len().to_u32()
+    patch_u32_le(mut m, quality_entry + 8u64, data_off)
+    m.push_bytes(b"FINE\x00")
+    m
+}
+
+fn build_tiff() -> Vec<u8> {
+    let t: Vec<u8> = []
+    t.push_bytes(b"II")
+    push_u16_le(mut t, 42u16)
+    push_u32_le(mut t, 8u32)
+    push_u16_le(mut t, 4u16)
+    let make_pos = push_entry(mut t, 0x010Fu16, 2u16, 9u32, 0u32)
+    let model_pos = push_entry(mut t, 0x0110u16, 2u16, 5u32, 0u32)
+    let _ = push_entry(mut t, 0x0112u16, 3u16, 1u32, 1u32)
+    let exif_ptr_pos = push_entry(mut t, 0x8769u16, 4u16, 1u32, 0u32)
+    push_u32_le(mut t, 0u32)
+
+    let make_off = t.len().to_u32()
+    t.push_bytes(b"FUJIFILM\x00")
+    patch_u32_le(mut t, make_pos + 8u64, make_off)
+    let model_off = t.len().to_u32()
+    t.push_bytes(b"X-T5\x00")
+    patch_u32_le(mut t, model_pos + 8u64, model_off)
+
+    let exif_off = t.len().to_u32()
+    patch_u32_le(mut t, exif_ptr_pos + 8u64, exif_off)
+    // Exif IFD: 8 entries.
+    push_u16_le(mut t, 8u16)
+    let exp_entry = push_entry(mut t, 0x829Au16, 5u16, 1u32, 0u32)
+    let fnum_entry = push_entry(mut t, 0x829Du16, 5u16, 1u32, 0u32)
+    let _ = push_entry(mut t, 0x8827u16, 3u16, 1u32, 400u32)
+    let date_entry = push_entry(mut t, 0x9003u16, 2u16, 20u32, 0u32)
+    let bias_entry = push_entry(mut t, 0x9204u16, 10u16, 1u32, 0u32)
+    let focal_entry = push_entry(mut t, 0x920Au16, 5u16, 1u32, 0u32)
+    let maker_data = build_fuji_maker()
+    let maker_entry = push_entry(mut t, 0x927Cu16, 7u16, maker_data.len().to_u32(), 0u32)
+    let lens_entry = push_entry(mut t, 0xA434u16, 2u16, 13u32, 0u32)
+    push_u32_le(mut t, 0u32)
+
+    let off = t.len().to_u32()
+    patch_u32_le(mut t, exp_entry + 8u64, off)
+    push_u32_le(mut t, 1u32)
+    push_u32_le(mut t, 250u32)
+
+    let off = t.len().to_u32()
+    patch_u32_le(mut t, fnum_entry + 8u64, off)
+    push_u32_le(mut t, 28u32)
+    push_u32_le(mut t, 10u32)
+
+    let off = t.len().to_u32()
+    patch_u32_le(mut t, date_entry + 8u64, off)
+    t.push_bytes(b"2026:12:30 10:22:11\x00")
+
+    let off = t.len().to_u32()
+    patch_u32_le(mut t, bias_entry + 8u64, off)
+    push_u32_le(mut t, (-3i32).to_u32())
+    push_u32_le(mut t, 10u32)
+
+    let off = t.len().to_u32()
+    patch_u32_le(mut t, focal_entry + 8u64, off)
+    push_u32_le(mut t, 35u32)
+    push_u32_le(mut t, 1u32)
+
+    let off = t.len().to_u32()
+    patch_u32_le(mut t, maker_entry + 8u64, off)
+    t.push_bytes(maker_data.view_of())
+
+    let off = t.len().to_u32()
+    patch_u32_le(mut t, lens_entry + 8u64, off)
+    t.push_bytes(b"XF35mmF1.4 R\x00")
+    t
+}
+
+fn build_fuji_jpeg() -> Vec<u8> {
+    let tiff = build_tiff()
+    let jpg: Vec<u8> = []
+    jpg.push_bytes(b"\xFF\xD8")
+    jpg.push_bytes(b"\xFF\xE1")
+    let payload_len = 6 + tiff.len() + 2
+    jpg.push_byte(((payload_len) >> 8).to_u8())
+    jpg.push_byte((payload_len).to_u8())
+    jpg.push_bytes(b"Exif\x00\x00")
+    jpg.push_bytes(tiff.view_of())
+    // Minimal scan tail: SOS marker + fake compressed bytes + EOI.
+    jpg.push_bytes(b"\xFF\xDA\x00\x02\xAA\xBB\xCC\xFF\xD9")
+    jpg
+}
+
+test "parse_exif_document decodes standard EXIF and Fujifilm recipe" {
+    let jpg = build_fuji_jpeg()
+    let maybe_doc = parse_exif_document("test.jpg", move jpg)?
+    let .Some(doc) = maybe_doc else { assert false; return }
+    assert doc.fields.len() == 9
+    let found_make = false
+    let found_film = false
+    let found_lens = false
+    let found_shutter = false
+    for f in doc.fields {
+        if f.name == "Make" { found_make = f.value == "FUJIFILM" }
+        if f.name == "LensModel" { found_lens = f.value == "XF35mmF1.4 R" }
+        if f.name == "ExposureTime" { found_shutter = f.value == "1/250 s" }
+    }
+    for f in doc.fuji {
+        if f.name == "FilmMode" { found_film = f.value == "Classic Chrome" }
+    }
+    assert found_make && found_lens && found_shutter && found_film
+}
+
+test "set_field patches ASCII and numeric values and survives round-trip" {
+    let jpg = build_fuji_jpeg()
+    let maybe_doc = parse_exif_document("test.jpg", move jpg)?
+    let .Some(doc) = maybe_doc else { assert false; return }
+    let make_index = index_of_field(doc, "Make")
+    let iso_index = index_of_field(doc, "ISO")
+    assert make_index >= 0 && iso_index >= 0
+    set_field(mut doc, make_index.to_u64(), "Fujifilm X-Series")?
+    set_field(mut doc, iso_index.to_u64(), "800")?
+    let rebuilt = document_bytes(doc)?
+    let maybe_doc2 = parse_exif_document("test.jpg", move rebuilt)?
+    let .Some(doc2) = maybe_doc2 else { assert false; return }
+    let make_ok = false
+    let iso_ok = false
+    let lens_ok = false
+    let film_ok = false
+    for f in doc2.fields {
+        if f.name == "Make" { make_ok = f.value == "Fujifilm X-Series" }
+        if f.name == "ISO" { iso_ok = f.value == "800" }
+        if f.name == "LensModel" { lens_ok = f.value == "XF35mmF1.4 R" }
+    }
+    for f in doc2.fuji {
+        if f.name == "FilmMode" { film_ok = f.value == "Classic Chrome" }
+    }
+    assert make_ok && iso_ok && lens_ok && film_ok
+}
+
+fn index_of_field(doc: ExifDocument, name: str) -> i64 {
+    let i: u64 = 0
+    while i < doc.fields.len() {
+        if doc.fields[i].name == name { return i.to_i64() }
+        i += 1
+    }
+    -1i64
+}
+
+test "edited_copy_path inserts suffix before extension" {
+    assert edited_copy_path("/photos/beach.jpg") == "/photos/beach_edited.jpg"
+    assert edited_copy_path("/photos/beach") == "/photos/beach_edited"
+}

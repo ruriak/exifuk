@@ -1,0 +1,114 @@
+namespace exifuk
+
+// 256-bin RGB + luminance histogram over tightly packed RGBA8 pixels.
+
+pub struct Histogram {
+    pub r: Vec<u32>
+    pub g: Vec<u32>
+    pub b: Vec<u32>
+    pub luma: Vec<u32>
+    pub max_rgb: u32
+    pub max_luma: u32
+    pub pixels: u64
+    pub black_clipped: u64
+    pub white_clipped: u64
+}
+
+pub fn empty_histogram() -> Histogram {
+    Histogram {
+        r: Vec.filled(256u64, 0u32)
+        g: Vec.filled(256u64, 0u32)
+        b: Vec.filled(256u64, 0u32)
+        luma: Vec.filled(256u64, 0u32)
+        max_rgb: 0u32
+        max_luma: 0u32
+        pixels: 0u64
+        black_clipped: 0u64
+        white_clipped: 0u64
+    }
+}
+
+fn luma_of(r: u32, g: u32, b: u32) -> u64 {
+    ((r * 77u32 + g * 150u32 + b * 29u32) >> 8).to_u64()
+}
+
+/// `pixels` is straight RGBA8; the alpha byte is ignored for statistics.
+pub fn histogram_of(pixels: [u8], width: u32, height: u32) -> Histogram {
+    let h = empty_histogram()
+    let count = width.to_u64() * height.to_u64()
+    let avail = pixels.len() / 4u64
+    let n = if count < avail { count } else { avail }
+    h.pixels = n
+    let i: u64 = 0
+    while i < n {
+        let p = i * 4u64
+        let r = pixels[p].to_u32()
+        let g = pixels[p + 1u64].to_u32()
+        let b = pixels[p + 2u64].to_u32()
+        let l = luma_of(r, g, b)
+        h.r[r] += 1u32
+        h.g[g] += 1u32
+        h.b[b] += 1u32
+        h.luma[l] += 1u32
+        if r == 0u32 && g == 0u32 && b == 0u32 { h.black_clipped += 1u64 }
+        if r == 255u32 && g == 255u32 && b == 255u32 { h.white_clipped += 1u64 }
+        i += 1u64
+    }
+    let i: u64 = 0
+    while i < 256u64 {
+        if h.r[i] > h.max_rgb { h.max_rgb = h.r[i] }
+        if h.g[i] > h.max_rgb { h.max_rgb = h.g[i] }
+        if h.b[i] > h.max_rgb { h.max_rgb = h.b[i] }
+        if h.luma[i] > h.max_luma { h.max_luma = h.luma[i] }
+        i += 1u64
+    }
+    h
+}
+
+/// Downsamples 256 bins into `buckets` groups by taking the maximum of each group.
+priv fn histogram_buckets(bins: [u32], buckets: u64) -> Vec<u32> {
+    let out: Vec<u32> = Vec.filled(buckets, 0u32)
+    let stride = 256u64 / buckets
+    let b: u64 = 0
+    while b < buckets {
+        let start = b * stride
+        let end = if b + 1u64 == buckets { 256u64 } else { start + stride }
+        let best = 0u32
+        let i = start
+        while i < end {
+            if i < bins.len() && bins[i] > best { best = bins[i] }
+            i += 1u64
+        }
+        out[b] = best
+        b += 1u64
+    }
+    out
+}
+
+test "histogram_of bins RGB and luminance and counts clipping" {
+    let px: Vec<u8> = [
+        0, 0, 0, 255,        // black
+        255, 255, 255, 255,  // white
+        255, 0, 0, 255,      // pure red
+        0, 128, 0, 255,      // half green
+    ]
+    let h = histogram_of(px.view_of(), 2u32, 2u32)
+    assert h.pixels == 4
+    assert h.black_clipped == 1
+    assert h.white_clipped == 1
+    assert h.r[0] == 2 && h.r[255] == 2
+    assert h.g[0] == 2 && h.g[128] == 1 && h.g[255] == 1
+    assert h.b[0] == 3 && h.b[255] == 1
+    assert h.max_rgb == 3
+    assert h.luma[0] == 1
+    assert h.luma[255] == 1
+}
+
+test "histogram_buckets folds extremes into groups" {
+    let bins: Vec<u32> = Vec.filled(256u64, 0u32)
+    bins[0] = 10u32
+    bins[255] = 20u32
+    let out = histogram_buckets(bins.view_of(), 64u64)
+    assert out.len() == 64
+    assert out[0] == 10 && out[63] == 20 && out[1] == 0
+}

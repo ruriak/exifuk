@@ -1,0 +1,118 @@
+namespace exifuk
+
+// JPEG container helpers: locate an EXIF APP1 segment and rebuild a JPEG with a
+// replaced EXIF payload while leaving every other byte untouched.
+
+@derive(Eq, Show, Copy)
+pub enum ExifError {
+    NotJpeg
+    NoExif
+    BadTiff
+    BadIfd
+    BadValue
+    BadInput
+    BadTag
+    UnsupportedType
+    TooLarge
+}
+
+@derive(Copy, Eq, Show)
+pub struct ExifSegment {
+    pub seg_start: u64
+    pub seg_end: u64
+    pub payload_start: u64
+    pub payload_end: u64
+}
+
+/// Returns the first APP1 segment whose payload starts with "Exif\0\0".
+pub fn jpeg_exif_segment(bytes: [u8]) -> Option<ExifSegment> {
+    if bytes.len() < 4 || bytes[0] != 0xFF || bytes[1] != 0xD8 { return .None }
+    let pos: u64 = 2
+    while pos + 1 < bytes.len() {
+        if bytes[pos] != 0xFF { return .None }
+        let marker_start = pos
+        let p: u64 = pos + 1
+        while p < bytes.len() && bytes[p] == 0xFF { p += 1 }
+        if p >= bytes.len() { return .None }
+        let marker: u8 = bytes[p]
+        pos = p + 1
+        if marker == 0xD9 || marker == 0xDA { return .None }
+        if marker == 0x01 || (marker >= 0xD0 && marker <= 0xD7) { continue }
+        if pos + 2 > bytes.len() { return .None }
+        let len16: u64 = (bytes[pos].to_u64() << 8) | bytes[pos + 1].to_u64()
+        if len16 < 2 { return .None }
+        let seg_end: u64 = pos + len16
+        if seg_end > bytes.len() { return .None }
+        let payload_start: u64 = pos + 2
+        let payload_len: u64 = seg_end - payload_start
+        if marker == 0xE1 && payload_len >= 6
+            && bytes[payload_start] == 'E' && bytes[payload_start + 1] == 'x'
+            && bytes[payload_start + 2] == 'i' && bytes[payload_start + 3] == 'f'
+            && bytes[payload_start + 4] == 0 && bytes[payload_start + 5] == 0 {
+            return .Some(ExifSegment {
+                seg_start: marker_start
+                seg_end
+                payload_start
+                payload_end: seg_end
+            })
+        }
+        pos = seg_end
+    }
+    .None
+}
+
+/// Extracts the TIFF block (everything after "Exif\0\0") from a JPEG.
+priv fn jpeg_tiff_bytes(bytes: [u8]) -> Option<(ExifSegment, Vec<u8>)> {
+    let .Some(seg) = jpeg_exif_segment(bytes) else { return .None }
+    let tiff_start = seg.payload_start + 6
+    let out: Vec<u8> = Vec.with_capacity(seg.payload_end - tiff_start)
+    out.push_bytes(bytes[tiff_start..seg.payload_end])
+    .Some((seg, out))
+}
+
+/// Rebuilds the JPEG with a new TIFF block inside the existing APP1 segment.
+pub fn jpeg_replace_exif(original: [u8], seg: ExifSegment, new_tiff: [u8]) -> Vec<u8> fails { ExifError } {
+    if seg.seg_start > seg.seg_end || seg.seg_end > original.len() { fail .NoExif }
+    let payload_len = 6 + new_tiff.len()
+    if payload_len + 2 > 65535 { fail .TooLarge }
+    let out: Vec<u8> = Vec.with_capacity(original.len())
+    out.push_bytes(original[0..seg.seg_start])
+    out.push_byte(0xFF)
+    out.push_byte(0xE1)
+    out.push_byte(((payload_len + 2) >> 8).to_u8())
+    out.push_byte((payload_len + 2).to_u8())
+    out.push_bytes(b"Exif\x00\x00")
+    out.push_bytes(new_tiff)
+    out.push_bytes(original[seg.seg_end..])
+    out
+}
+
+test "jpeg_exif_segment finds an APP1 block and replace keeps other bytes" {
+    let bytes: Vec<u8> = [
+        0xFF, 0xD8,
+        0xFF, 0xE0, 0x00, 0x04, 'J', 'F',
+        0xFF, 0xE1, 0x00, 0x0E, 'E','x','i','f', 0, 0,
+        'I', 'I', 42, 0, 0, 0,
+        0xFF, 0xDA, 0x00, 0x02,
+        0x11, 0x22, 0xFF, 0xD9
+    ]
+    let seg = match jpeg_exif_segment(bytes) {
+        .Some(s) => s
+        .None => { assert false; return }
+    }
+    assert seg.seg_start == 8
+    assert seg.payload_start == 12
+    let tiff = match jpeg_tiff_bytes(bytes) {
+        .Some(pair) => pair.1
+        .None => { assert false; return }
+    }
+    assert tiff.len() == 6
+    let rebuilt = jpeg_replace_exif(bytes, seg, b"ABCD")?
+    assert rebuilt.len() == bytes.len() - 2
+    let tiff2 = match jpeg_tiff_bytes(rebuilt) {
+        .Some(pair) => pair.1
+        .None => { assert false; return }
+    }
+    assert tiff2.len() == 4
+    assert jpeg_exif_segment(rebuilt) is .Some(_)
+}

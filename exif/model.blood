@@ -1,0 +1,550 @@
+namespace exifuk
+
+// Standard EXIF field catalog, decoding, human formatting, text parsing and
+// serialization back to a lossless JPEG/APP1 replacement.
+
+@derive(Copy, Eq, Show)
+pub enum FieldFormat {
+    Text
+    Unsigned
+    ExposureTime
+    Aperture
+    ExposureBias
+    FocalLength
+    ExposureProgram
+    MeteringMode
+    Flash
+    ColorSpace
+}
+
+pub struct FieldDef {
+    pub name: str
+    pub label: str
+    pub tag: u16
+    pub ifd: Ifd
+    pub format: FieldFormat
+}
+
+pub struct ExifField {
+    pub name: str
+    pub label: str
+    pub value: str
+    pub entry: TagRef
+    pub format: FieldFormat
+    pub dirty: bool
+}
+
+pub struct ExifDocument {
+    pub path: str
+    pub file_size: u64
+    pub fields: Vec<ExifField>
+    pub fuji: Vec<FujiField>
+    pub dirty: bool
+    priv tiff: TiffImage
+    priv segment: ExifSegment
+    priv original: Vec<u8>
+}
+
+@derive(Copy, Eq, Show)
+pub enum SaveMode { Copy, Overwrite }
+
+pub fn standard_defs() -> Vec<FieldDef> {
+    [
+        FieldDef { name: "ImageDescription", label: "Description", tag: 0x010E, ifd: .Ifd0, format: .Text }
+        FieldDef { name: "Make", label: "Camera Make", tag: 0x010F, ifd: .Ifd0, format: .Text }
+        FieldDef { name: "Model", label: "Camera Model", tag: 0x0110, ifd: .Ifd0, format: .Text }
+        FieldDef { name: "Software", label: "Software", tag: 0x0131, ifd: .Ifd0, format: .Text }
+        FieldDef { name: "DateTime", label: "File Modified", tag: 0x0132, ifd: .Ifd0, format: .Text }
+        FieldDef { name: "Artist", label: "Artist", tag: 0x013B, ifd: .Ifd0, format: .Text }
+        FieldDef { name: "Copyright", label: "Copyright", tag: 0x8298, ifd: .Ifd0, format: .Text }
+        FieldDef { name: "ExposureTime", label: "Shutter Speed", tag: 0x829A, ifd: .Exif, format: .ExposureTime }
+        FieldDef { name: "FNumber", label: "Aperture", tag: 0x829D, ifd: .Exif, format: .Aperture }
+        FieldDef { name: "ExposureProgram", label: "Exposure Program", tag: 0x8822, ifd: .Exif, format: .ExposureProgram }
+        FieldDef { name: "ISO", label: "ISO", tag: 0x8827, ifd: .Exif, format: .Unsigned }
+        FieldDef { name: "DateTimeOriginal", label: "Date Taken", tag: 0x9003, ifd: .Exif, format: .Text }
+        FieldDef { name: "DateTimeDigitized", label: "Date Digitized", tag: 0x9004, ifd: .Exif, format: .Text }
+        FieldDef { name: "ExposureBiasValue", label: "Exposure Bias", tag: 0x9204, ifd: .Exif, format: .ExposureBias }
+        FieldDef { name: "MeteringMode", label: "Metering", tag: 0x9207, ifd: .Exif, format: .MeteringMode }
+        FieldDef { name: "Flash", label: "Flash", tag: 0x9209, ifd: .Exif, format: .Flash }
+        FieldDef { name: "FocalLength", label: "Focal Length", tag: 0x920A, ifd: .Exif, format: .FocalLength }
+        FieldDef { name: "ColorSpace", label: "Color Space", tag: 0xA001, ifd: .Exif, format: .ColorSpace }
+        FieldDef { name: "ExifImageWidth", label: "EXIF Width", tag: 0xA002, ifd: .Exif, format: .Unsigned }
+        FieldDef { name: "ExifImageHeight", label: "EXIF Height", tag: 0xA003, ifd: .Exif, format: .Unsigned }
+        FieldDef { name: "LensMake", label: "Lens Make", tag: 0xA433, ifd: .Exif, format: .Text }
+        FieldDef { name: "LensModel", label: "Lens Model", tag: 0xA434, ifd: .Exif, format: .Text }
+    ]
+}
+
+fn gcd_u64(a_in: u64, b_in: u64) -> u64 {
+    let a = a_in
+    let b = b_in
+    loop (x: u64 = a, y: u64 = b) {
+        if y == 0 { break x }
+        continue(y, x % y)
+    }
+}
+
+fn format_decimal(num: i64, den: i64, decimals: u32, trim_zeros: bool) -> str {
+    if den == 0 { return "?" }
+    let neg = (num < 0) != (den < 0)
+    let an: u64 = if num < 0 { (-num).to_u64() } else { num.to_u64() }
+    let ad: u64 = if den < 0 { (-den).to_u64() } else { den.to_u64() }
+    let scale: u64 = 1
+    let k: u32 = 0
+    while k < decimals { scale = scale * 10u64; k += 1 }
+    let scaled = (an * scale + ad / 2u64) / ad
+    let whole = scaled / scale
+    let frac = scaled % scale
+    let s = if neg { "-" } else { "" }
+    std.text.push_u64(mut s, whole)
+    if decimals > 0 {
+        std.text.push(mut s, ".")
+        let div = scale / 10u64
+        while div >= 1u64 {
+            std.text.push_u64(mut s, (frac / div) % 10u64)
+            div = div / 10u64
+        }
+    }
+    if trim_zeros && decimals > 0 {
+        let end = s.len()
+        while end > 0 && s.byte(end - 1) == '0' { end -= 1 }
+        if end > 0 && s.byte(end - 1) == '.' { end -= 1 }
+        if end == 0 { return "0" }
+        return s[0..end].clone()
+    }
+    s
+}
+
+fn rat_f64(r: Rational) -> f64 {
+    if r.den == 0 { return 0.0 }
+    r.num.to_f64() / r.den.to_f64()
+}
+
+fn format_exposure_time(r: Rational) -> str {
+    if r.den == 0 { return "?" }
+    if r.num == 0 { return "0 s" }
+    if r.den < 0 { return "${format_decimal(-r.num, -r.den, 1u32, true)} s" }
+    let g = gcd_u64(r.num.to_u64(), r.den.to_u64())
+    let n = r.num / g.to_i64()
+    let d = r.den / g.to_i64()
+    if n == 1 && d == 1 { return "1 s" }
+    if n == 1 { return "1/${d} s" }
+    if d == 1 { return "${n} s" }
+    "${format_decimal(n, d, 1u32, true)} s"
+}
+
+fn format_aperture(r: Rational) -> str {
+    "f/${format_decimal(r.num, r.den, 1u32, true)}"
+}
+
+fn format_focal_length(r: Rational) -> str {
+    "${format_decimal(r.num, r.den, 1u32, true)} mm"
+}
+
+fn format_exposure_bias(r: Rational) -> str {
+    let s = format_decimal(r.num, r.den, 1u32, true)
+    if s == "0" { return "0 EV" }
+    if s.starts_with("-") { return "${s} EV" }
+    "+${s} EV"
+}
+
+fn exposure_program_label(v: u32) -> str {
+    match v {
+        0 => "Not Defined"
+        1 => "Manual"
+        2 => "Normal Program"
+        3 => "Aperture Priority"
+        4 => "Shutter Priority"
+        5 => "Creative Program"
+        6 => "Action Program"
+        7 => "Portrait Mode"
+        8 => "Landscape Mode"
+        _ => "${v}"
+    }
+}
+
+fn metering_mode_label(v: u32) -> str {
+    match v {
+        0 => "Unknown"
+        1 => "Average"
+        2 => "Center-Weighted Average"
+        3 => "Spot"
+        4 => "Multi-Spot"
+        5 => "Multi-Segment"
+        6 => "Partial"
+        255 => "Other"
+        _ => "${v}"
+    }
+}
+
+fn flash_label(v: u32) -> str {
+    match v {
+        0 => "No Flash"
+        1 => "Fired"
+        5 => "Fired, Return Not Detected"
+        7 => "Fired, Return Detected"
+        8 => "On, Did Not Fire"
+        9 => "Fired, Compulsory"
+        16 => "Off, Did Not Fire"
+        24 => "Auto, Did Not Fire"
+        25 => "Fired, Auto"
+        29 => "Fired, Auto, Return Not Detected"
+        31 => "Fired, Auto, Return Detected"
+        32 => "No Flash Function"
+        65 => "Fired, Red-Eye Reduction"
+        69 => "Fired, Red-Eye Reduction, Return Not Detected"
+        71 => "Fired, Red-Eye Reduction, Return Detected"
+        73 => "Fired, Compulsory, Red-Eye Reduction"
+        77 => "Fired, Compulsory, Red-Eye Reduction, Return Not Detected"
+        79 => "Fired, Compulsory, Red-Eye Reduction, Return Detected"
+        89 => "Fired, Auto, Red-Eye Reduction"
+        93 => "Fired, Auto, Red-Eye Reduction, Return Not Detected"
+        95 => "Fired, Auto, Red-Eye Reduction, Return Detected"
+        _ => "${v}"
+    }
+}
+
+fn color_space_label(v: u32) -> str {
+    match v {
+        1 => "sRGB"
+        2 => "Adobe RGB"
+        0xFFFF => "Uncalibrated"
+        _ => "${v}"
+    }
+}
+
+fn format_field_value(doc: TiffImage, entry: TagRef, fmt: FieldFormat) -> Option<str> {
+    match fmt {
+        .Text => tiff_ascii(doc, entry)
+        .Unsigned => {
+            let v = tiff_scalar_u32(doc, entry) ?? return .None
+            .Some("${v}")
+        }
+        .ExposureTime => {
+            let r = tiff_scalar_rational(doc, entry) ?? return .None
+            .Some(format_exposure_time(r))
+        }
+        .Aperture => {
+            let r = tiff_scalar_rational(doc, entry) ?? return .None
+            .Some(format_aperture(r))
+        }
+        .ExposureBias => {
+            let r = tiff_scalar_rational(doc, entry) ?? return .None
+            .Some(format_exposure_bias(r))
+        }
+        .FocalLength => {
+            let r = tiff_scalar_rational(doc, entry) ?? return .None
+            .Some(format_focal_length(r))
+        }
+        .ExposureProgram => {
+            let v = tiff_scalar_u32(doc, entry) ?? return .None
+            .Some(exposure_program_label(v))
+        }
+        .MeteringMode => {
+            let v = tiff_scalar_u32(doc, entry) ?? return .None
+            .Some(metering_mode_label(v))
+        }
+        .Flash => {
+            let v = tiff_scalar_u32(doc, entry) ?? return .None
+            .Some(flash_label(v))
+        }
+        .ColorSpace => {
+            let v = tiff_scalar_u32(doc, entry) ?? return .None
+            .Some(color_space_label(v))
+        }
+    }
+}
+
+/// Builds the standard + Fujifilm field document from raw JPEG bytes.
+pub fn parse_exif_document(path: str, move original: Vec<u8>) -> Option<ExifDocument> fails { ExifError } {
+    let .Some(seg) = jpeg_exif_segment(original) else { return .None }
+    let tiff_bytes: Vec<u8> = Vec.with_capacity(seg.payload_end - seg.payload_start - 6)
+    tiff_bytes.push_bytes(original[seg.payload_start + 6..seg.payload_end])
+    let tiff = tiff_parse(move tiff_bytes)?
+    let defs = standard_defs()
+    let fields: Vec<ExifField> = Vec.with_capacity(defs.len())
+    for def in defs {
+        let entry_opt: Option<TagRef> = match def.ifd {
+            .Ifd0 => tiff_find(tiff, tiff.ifd0_off, def.tag, .Ifd0)
+            .Exif => if tiff.exif_off != 0u64 { tiff_find(tiff, tiff.exif_off, def.tag, .Exif) } else { .None }
+        }
+        let .Some(entry) = entry_opt else { continue }
+        let .Some(value) = format_field_value(tiff, entry, def.format) else { continue }
+        fields.push(ExifField { name: def.name.clone(), label: def.label.clone(), value, entry, format: def.format, dirty: false })
+    }
+    let fuji: Vec<FujiField> = []
+    if tiff.exif_off != 0u64 {
+        let maker_entry = tiff_find(tiff, tiff.exif_off, 0x927Cu16, .Exif)
+        if maker_entry is .Some(me) {
+            let maker = tiff_read_entry_bytes(tiff, me)?
+            if maker.len() > 0 { fuji = fuji_fields(maker.view_of()) }
+        }
+    }
+    let size = original.len()
+    .Some(ExifDocument {
+        path: path.clone()
+        file_size: size
+        fields
+        fuji
+        dirty: false
+        tiff
+        segment: seg
+        original
+    })
+}
+
+fn parse_decimal_rational(text: str) -> Option<Rational> {
+    let t = text.trim()
+    if t.is_empty() { return .None }
+    let nlen = t.len()
+    if nlen == 0u64 { return .None }
+    let neg = t.byte(0u64) == '-'
+    let start: u64 = if t.byte(0u64) == '+' || t.byte(0u64) == '-' { 1u64 } else { 0u64 }
+    if start >= nlen { return .None }
+    let num: i64 = 0i64
+    let frac_digits: u32 = 0u32
+    let seen_dot = false
+    let digits: u64 = 0u64
+    while start < nlen {
+        let c = t.byte(start)
+        if c >= '0' && c <= '9' {
+            num = num * 10i64 + (c - '0').to_i64()
+            if seen_dot { frac_digits += 1u32 }
+            digits += 1u64
+        } else if c == '.' && !seen_dot {
+            seen_dot = true
+        } else {
+            return .None
+        }
+        start += 1u64
+    }
+    if digits == 0u64 { return .None }
+    let den: i64 = 1i64
+    let k: u32 = 0u32
+    while k < frac_digits { den *= 10i64; k += 1u32 }
+    if neg { num = -num }
+    let g = gcd_u64(if num < 0 { (-num).to_u64() } else { num.to_u64() }, den.to_u64()).to_i64()
+    .Some(Rational { num: num / g, den: den / g })
+}
+
+fn parse_rational_text(text: str) -> Option<Rational> {
+    let t = text.trim()
+    if t.is_empty() { return .None }
+    if find_byte(t, '/') is .Some(slash) {
+        let left = t[0..slash].trim()
+        let right = t[slash + 1u64..].trim()
+        let n = std.num.parse_i64(left) ?? return .None
+        let d = std.num.parse_i64(right) ?? return .None
+        if d == 0i64 { return .None }
+        let g = gcd_u64(if n < 0 { (-n).to_u64() } else { n.to_u64() }, if d < 0 { (-d).to_u64() } else { d.to_u64() }).to_i64()
+        let rn = n / g
+        let rd = d / g
+        if rd < 0 { rn = -rn; rd = -rd }
+        return .Some(Rational { num: rn, den: rd })
+    }
+    parse_decimal_rational(t)
+}
+
+fn find_byte(s: str, needle: u8) -> Option<u64> {
+    let i: u64 = 0
+    while i < s.len() {
+        if s.byte(i) == needle { return .Some(i) }
+        i += 1
+    }
+    .None
+}
+
+fn trim_suffix(text: str, suffix: str) -> str {
+    let t = text.trim()
+    if t.ends_with(suffix) { t[0..t.len() - suffix.len()].trim() } else { t }
+}
+
+fn trim_prefix(text: str, prefix: str) -> str {
+    let t = text.trim()
+    if t.starts_with(prefix) { t[prefix.len()..].trim() } else { t }
+}
+
+fn parse_fraction_value(text: str) -> Option<Rational> {
+    parse_rational_text(text)
+}
+
+fn parse_enum_u32(fmt: FieldFormat, text: str) -> Option<u32> {
+    let t = text.trim()
+    if parse_u32_opt(t) is .Some(v) { return .Some(v) }
+    let low = std.text.ascii_lower_str(t)
+    match fmt {
+        .ExposureProgram => match low {
+            "not defined" => .Some(0)
+            "manual" => .Some(1)
+            "normal program" => .Some(2)
+            "aperture priority" => .Some(3)
+            "shutter priority" => .Some(4)
+            "creative program" => .Some(5)
+            "action program" => .Some(6)
+            "portrait mode" => .Some(7)
+            "landscape mode" => .Some(8)
+            _ => .None
+        }
+        .MeteringMode => match low {
+            "unknown" => .Some(0)
+            "average" => .Some(1)
+            "center-weighted average" => .Some(2)
+            "spot" => .Some(3)
+            "multi-spot" => .Some(4)
+            "multi-segment" => .Some(5)
+            "partial" => .Some(6)
+            "other" => .Some(255)
+            _ => .None
+        }
+        .Flash => match low {
+            "no flash" => .Some(0)
+            "fired" => .Some(1)
+            "fired, return detected" => .Some(7)
+            "on, did not fire" => .Some(8)
+            "off, did not fire" => .Some(16)
+            "auto, did not fire" => .Some(24)
+            "fired, auto" => .Some(25)
+            "no flash function" => .Some(32)
+            _ => .None
+        }
+        .ColorSpace => match low {
+            "srgb" => .Some(1)
+            "adobe rgb" => .Some(2)
+            "uncalibrated" => .Some(0xFFFF)
+            _ => .None
+        }
+        _ => .None
+    }
+}
+
+fn parse_u32_opt(text: str) -> Option<u32> {
+    let parsed = try { std.num.parse_u32(text.trim())? } catch {
+        std.Malformed { .. } | std.Overflow { .. } => return .None
+    }
+    .Some(parsed)
+}
+
+fn write_le_u16(mut out: std.bytes.Bytes, v: u16) { out.push_u16_le(v) }
+fn write_be_u16(mut out: std.bytes.Bytes, v: u16) { out.push_u16_be(v) }
+fn write_le_u32(mut out: std.bytes.Bytes, v: u32) { out.push_u32_le(v) }
+fn write_be_u32(mut out: std.bytes.Bytes, v: u32) { out.push_u32_be(v) }
+fn write_le_i32(mut out: std.bytes.Bytes, v: i32) { out.push_u32_le(v.to_u32()) }
+fn write_be_i32(mut out: std.bytes.Bytes, v: i32) { out.push_u32_be(v.to_u32()) }
+
+fn encode_field_value(endian: Endian, entry: TagRef, fmt: FieldFormat, text: str) -> (u16, u32, Vec<u8>) fails { ExifError } {
+    match fmt {
+        .Text => {
+            let bytes = std.bytes.of_str(text)
+            bytes.push_byte(0u8)
+            let n = bytes.len().to_u32()
+            (2u16, n, move bytes)
+        }
+        .Unsigned => {
+            let v = parse_u32_opt(text) ?? fail .BadInput
+            let bytes = std.bytes.Bytes.new()
+            if entry.type_code == 3u16 {
+                if v > 65535u32 { fail .BadInput }
+                match endian { .Little => write_le_u16(mut bytes, v.to_u16()), .Big => write_be_u16(mut bytes, v.to_u16()) }
+                (3u16, 1u32, std.bytes.Bytes.into_vec(move bytes))
+            } else {
+                match endian { .Little => write_le_u32(mut bytes, v), .Big => write_be_u32(mut bytes, v) }
+                (4u16, 1u32, std.bytes.Bytes.into_vec(move bytes))
+            }
+        }
+        .ExposureTime | .Aperture | .FocalLength | .ExposureBias => {
+            let r = match fmt {
+                .ExposureTime => parse_rational_text(trim_suffix(text, "s")) ?? fail .BadInput
+                .Aperture => parse_fraction_value(trim_prefix(trim_prefix(text, "f/"), "F/")) ?? fail .BadInput
+                .FocalLength => parse_rational_text(trim_suffix(text, "mm")) ?? fail .BadInput
+                .ExposureBias => parse_rational_text(trim_suffix(text, "EV")) ?? fail .BadInput
+                _ => fail .BadInput
+            }
+            let signed = fmt is .ExposureBias || entry.type_code == 10u16
+            let bytes = std.bytes.Bytes.new()
+            if signed {
+                let n = clamp_i32(r.num)
+                let d = clamp_i32(r.den)
+                match endian { .Little => { write_le_i32(mut bytes, n); write_le_i32(mut bytes, d) }, .Big => { write_be_i32(mut bytes, n); write_be_i32(mut bytes, d) } }
+                (10u16, 1u32, std.bytes.Bytes.into_vec(move bytes))
+            } else {
+                if r.num < 0 || r.den <= 0 { fail .BadInput }
+                match endian { .Little => { write_le_u32(mut bytes, r.num.to_u32()); write_le_u32(mut bytes, r.den.to_u32()) }, .Big => { write_be_u32(mut bytes, r.num.to_u32()); write_be_u32(mut bytes, r.den.to_u32()) } }
+                (5u16, 1u32, std.bytes.Bytes.into_vec(move bytes))
+            }
+        }
+        .ExposureProgram | .MeteringMode | .Flash | .ColorSpace => {
+            let v = parse_enum_u32(fmt, text) ?? fail .BadInput
+            let bytes = std.bytes.Bytes.new()
+            match endian { .Little => write_le_u16(mut bytes, v.to_u16()), .Big => write_be_u16(mut bytes, v.to_u16()) }
+            (3u16, 1u32, std.bytes.Bytes.into_vec(move bytes))
+        }
+    }
+}
+
+fn clamp_i32(v: i64) -> i32 {
+    if v > 2147483647i64 { return 2147483647i32 }
+    if v < -2147483648i64 { return -2147483648i32 }
+    v.to_i32()
+}
+
+/// Applies an edited text value to a standard field, patching the owned TIFF block.
+pub fn set_field(mut doc: ExifDocument, index: u64, text: str) -> () fails { ExifError } {
+    if index >= doc.fields.len() { fail .BadTag }
+    let entry = doc.fields[index].entry
+    let fmt = doc.fields[index].format
+    let endian = doc.tiff.endian
+    let (type_code, count, bytes) = encode_field_value(endian, entry, fmt, text)?
+    tiff_set_raw(mut doc.tiff, entry, type_code, count, bytes.view_of())?
+    let updated = TagRef { tag: entry.tag, type_code, count, entry_off: entry.entry_off, ifd: entry.ifd }
+    let display = format_field_value(doc.tiff, updated, fmt) ?? text.clone()
+    doc.fields[index].value = display
+    doc.fields[index].dirty = true
+    doc.dirty = true
+}
+
+/// Rebuilds the full JPEG with the current (possibly edited) TIFF block.
+pub fn document_bytes(doc: ExifDocument) -> Vec<u8> fails { ExifError } {
+    jpeg_replace_exif(doc.original.view_of(), doc.segment, doc.tiff.data.view_of())?
+}
+
+/// Returns "<stem>_edited<ext>" next to the original path.
+pub fn edited_copy_path(path: str) -> str {
+    let slash: i64 = -1
+    let dot: i64 = -1
+    let i: u64 = 0
+    while i < path.len() {
+        let c = path.byte(i)
+        if c == '/' { slash = i.to_i64(); dot = -1i64 }
+        else if c == '.' { dot = i.to_i64() }
+        i += 1
+    }
+    if dot > slash && dot >= 0 {
+        let cut = dot.to_u64()
+        return "${path[0..cut]}_edited${path[cut..]}"
+    }
+    "${path}_edited"
+}
+
+/// Placeholder document used before a file is opened.
+pub fn empty_exif_document() -> ExifDocument {
+    ExifDocument {
+        path: ""
+        file_size: 0u64
+        fields: []
+        fuji: []
+        dirty: false
+        tiff: TiffImage {
+            endian: Endian.Little
+            data: []
+            ifd0_off: 0u64
+            exif_off: 0u64
+        }
+        segment: ExifSegment { seg_start: 0u64, seg_end: 0u64, payload_start: 0u64, payload_end: 0u64 }
+        original: []
+    }
+}
+
+/// True when the document owns a parsed EXIF segment (editing and saving are possible).
+pub fn document_has_exif(doc: ExifDocument) -> bool {
+    doc.original.len() > 0u64
+}

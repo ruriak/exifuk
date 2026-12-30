@@ -1,0 +1,400 @@
+namespace exifuk
+
+// Read-only Fujifilm X MakerNote decoder. The note starts with "FUJIFILM" and is
+// little-endian; every internal offset is relative to the start of the note.
+
+pub struct FujiField {
+    pub name: str
+    pub label: str
+    pub value: str
+}
+
+@derive(Copy, Eq, Show)
+pub struct FujiEntry {
+    pub tag: u16
+    pub type_code: u16
+    pub count: u32
+}
+
+priv struct FujiRaw {
+    pub tag: u16
+    pub bytes: Vec<u8>
+}
+
+fn fuji_le16(bytes: [u8], off: u64) -> Option<u16> {
+    if off + 2 > bytes.len() { return .None }
+    .Some((bytes[off].to_u64() | (bytes[off + 1].to_u64() << 8)).to_u16())
+}
+
+fn fuji_le32(bytes: [u8], off: u64) -> Option<u32> {
+    if off + 4 > bytes.len() { return .None }
+    .Some((bytes[off].to_u64() | (bytes[off + 1].to_u64() << 8)
+        | (bytes[off + 2].to_u64() << 16) | (bytes[off + 3].to_u64() << 24)).to_u32())
+}
+
+fn fuji_le_i32(bytes: [u8], off: u64) -> Option<i32> {
+    .Some((fuji_le32(bytes, off) ?? 0u32).to_i32())
+}
+
+pub fn fuji_is_makernote(maker: [u8]) -> bool {
+    maker.len() >= 12 && maker[0] == 'F' && maker[1] == 'U' && maker[2] == 'J'
+        && maker[3] == 'I' && maker[4] == 'F' && maker[5] == 'I' && maker[6] == 'L' && maker[7] == 'M'
+}
+
+/// Parses the MakerNote blob into raw tag payloads, or None for non-Fujifilm data.
+pub fn fuji_parse(maker: [u8]) -> Option<Vec<FujiRaw>> {
+    if !fuji_is_makernote(maker) { return .None }
+    let ifd_off = (fuji_le32(maker, 8) ?? 0u32).to_u64()
+    let count = (fuji_le16(maker, ifd_off) ?? 0u16).to_u64()
+    let out: Vec<FujiRaw> = Vec.with_capacity(count)
+    let i: u64 = 0
+    while i < count {
+        let entry_off = ifd_off + 2 + i * 12
+        if entry_off + 12 > maker.len() { break }
+        let tag = fuji_le16(maker, entry_off) ?? 0u16
+        let type_code = fuji_le16(maker, entry_off + 2) ?? 0u16
+        let n = fuji_le32(maker, entry_off + 4) ?? 0u32
+        let size = type_size(type_code) ?? 1u64
+        let total = size * n.to_u64()
+        if total <= 1_000_000u64 {
+            let data_off: u64 = if total <= 4 {
+                entry_off + 8
+            } else {
+                (fuji_le32(maker, entry_off + 8) ?? 0u32).to_u64()
+            }
+            if data_off + total <= maker.len() && total > 0 {
+                let payload: Vec<u8> = Vec.with_capacity(total)
+                payload.push_bytes(maker[data_off..data_off + total])
+                out.push(FujiRaw { tag, bytes: move payload })
+            }
+        }
+        i += 1
+    }
+    .Some(move out)
+}
+
+fn fuji_raw(entries: Vec<FujiRaw>, tag: u16) -> Option<Vec<u8>> {
+    let i: u64 = 0
+    while i < entries.len() {
+        if entries[i].tag == tag {
+            let b: Vec<u8> = Vec.with_capacity(entries[i].bytes.len())
+            b.push_bytes(entries[i].bytes.view_of())
+            return .Some(move b)
+        }
+        i += 1
+    }
+    .None
+}
+
+pub fn fuji_u16(entries: Vec<FujiRaw>, tag: u16) -> Option<u16> {
+    let bytes = fuji_raw(entries, tag) ?? return .None
+    if bytes.len() < 2 { return .None }
+    fuji_le16(bytes.view_of(), 0)
+}
+
+pub fn fuji_u32(entries: Vec<FujiRaw>, tag: u16) -> Option<u32> {
+    let bytes = fuji_raw(entries, tag) ?? return .None
+    fuji_le32(bytes.view_of(), 0)
+}
+
+pub fn fuji_i32(entries: Vec<FujiRaw>, tag: u16) -> Option<i32> {
+    let bytes = fuji_raw(entries, tag) ?? return .None
+    fuji_le_i32(bytes.view_of(), 0)
+}
+
+pub fn fuji_ascii(entries: Vec<FujiRaw>, tag: u16) -> Option<str> {
+    let bytes = fuji_raw(entries, tag) ?? return .None
+    let n = bytes.len()
+    let stop: u64 = 0
+    while stop < n && bytes[stop] != 0u8 { stop += 1 }
+    .Some(std.text.from_utf8_lossy(bytes.view_of()[0..stop]))
+}
+
+pub fn hex_u32(v: u32) -> str {
+    let digits = "0123456789ABCDEF"
+    let s = "0x"
+    let started = false
+    let shift: i32 = 28
+    while shift >= 0 {
+        let nib = ((v >> shift.to_u32()) & 0xF).to_u64()
+        if nib != 0 || started || shift == 0 {
+            started = true
+            let idx = nib
+            std.text.push(mut s, digits[idx..idx + 1])
+        }
+        shift -= 4
+    }
+    s
+}
+
+fn format_tone(v: i32) -> str {
+    if v == 0 { return "0 (Normal)" }
+    let steps = v / 16
+    let mag = if steps < 0 { -steps } else { steps }
+    if steps < 0 { "+${mag} (Hard)" } else { "-${mag} (Soft)" }
+}
+
+fn fmt_sharpness(v: u16) -> str {
+    match v {
+        0x00 => "-4 (Softest)"
+        0x01 => "-3 (Very soft)"
+        0x02 => "-2 (Soft)"
+        0x82 => "-1 (Medium soft)"
+        0x03 => "0 (Normal)"
+        0x84 => "+1 (Medium hard)"
+        0x04 => "+2 (Hard)"
+        0x05 => "+3 (Very hard)"
+        0x06 => "+4 (Hardest)"
+        0x8000 => "Film Simulation"
+        0xFFFF => "N/A"
+        _ => hex_u32(v.to_u32())
+    }
+}
+
+fn fmt_white_balance(v: u16) -> str {
+    match v {
+        0x000 => "Auto"
+        0x001 => "Auto (White Priority)"
+        0x002 => "Auto (Ambiance Priority)"
+        0x100 => "Daylight"
+        0x200 => "Cloudy"
+        0x300 => "Daylight Fluorescent"
+        0x301 => "Day White Fluorescent"
+        0x302 => "White Fluorescent"
+        0x303 => "Warm White Fluorescent"
+        0x304 => "Living Room Warm White Fluorescent"
+        0x400 => "Incandescent"
+        0x500 => "Flash"
+        0x600 => "Underwater"
+        0xF00 => "Custom"
+        0xF01 => "Custom 2"
+        0xF02 => "Custom 3"
+        0xF03 => "Custom 4"
+        0xF04 => "Custom 5"
+        0xFF0 => "Kelvin"
+        _ => hex_u32(v.to_u32())
+    }
+}
+
+fn fmt_saturation(v: u16) -> str {
+    match v {
+        0x000 => "0 (Normal)"
+        0x080 => "+1 (Medium High)"
+        0x100 => "+2 (High)"
+        0x0C0 => "+3 (Very High)"
+        0x0E0 => "+4 (Highest)"
+        0x180 => "-1 (Medium Low)"
+        0x200 => "Low"
+        0x300 => "None (B&W)"
+        0x301 => "B&W Red Filter"
+        0x302 => "B&W Yellow Filter"
+        0x303 => "B&W Green Filter"
+        0x310 => "B&W Sepia"
+        0x400 => "-2 (Low)"
+        0x4C0 => "-3 (Very Low)"
+        0x4E0 => "-4 (Lowest)"
+        0x500 => "Acros"
+        0x501 => "Acros Red Filter"
+        0x502 => "Acros Yellow Filter"
+        0x503 => "Acros Green Filter"
+        0x8000 => "Film Simulation"
+        _ => hex_u32(v.to_u32())
+    }
+}
+
+fn fmt_contrast(v: u16) -> str {
+    match v {
+        0x000 => "Normal"
+        0x080 => "Medium High"
+        0x100 => "High"
+        0x180 => "Medium Low"
+        0x200 => "Low"
+        0x8000 => "Film Simulation"
+        _ => hex_u32(v.to_u32())
+    }
+}
+
+fn fmt_film_mode(v: u16) -> str {
+    match v {
+        0x000 => "Provia/Standard"
+        0x100 => "Studio Portrait"
+        0x110 => "Studio Portrait Enhanced Saturation"
+        0x120 => "Astia/Soft"
+        0x130 => "Studio Portrait Increased Sharpness"
+        0x200 => "Velvia/Vivid"
+        0x300 => "Studio Portrait Ex"
+        0x400 => "Velvia"
+        0x500 => "Pro Neg. Std"
+        0x501 => "Pro Neg. Hi"
+        0x600 => "Classic Chrome"
+        0x700 => "Eterna"
+        0x800 => "Classic Negative"
+        0x900 => "Bleach Bypass"
+        0xA00 => "Nostalgic Neg"
+        0xB00 => "Reala ACE"
+        0xC00 => "Forte Chrome"
+        _ => hex_u32(v.to_u32())
+    }
+}
+
+fn fmt_dynamic_range(v: u16) -> str {
+    match v {
+        1 => "Standard"
+        3 => "Wide"
+        _ => hex_u32(v.to_u32())
+    }
+}
+
+fn fmt_dr_setting(v: u16) -> str {
+    match v {
+        0x000 => "Auto"
+        0x001 => "Manual"
+        0x100 => "Standard (100%)"
+        0x200 => "Wide 1 (230%)"
+        0x201 => "Wide 2 (400%)"
+        0x8000 => "Film Simulation"
+        _ => hex_u32(v.to_u32())
+    }
+}
+
+fn fmt_grain(v: i32) -> str {
+    match v {
+        0 => "Off"
+        16 => "Weak/Small"
+        32 => "Weak"
+        48 => "Strong/Small"
+        64 => "Strong"
+        _ => "Unknown"
+    }
+}
+
+fn fmt_grain_size(v: u16) -> str {
+    match v {
+        0 => "Off"
+        16 => "Small"
+        32 => "Large"
+        _ => hex_u32(v.to_u32())
+    }
+}
+
+fn fmt_chrome(v: i32) -> str {
+    match v {
+        0 => "Off"
+        32 => "Weak"
+        64 => "Strong"
+        _ => "Unknown"
+    }
+}
+
+fn fmt_focus_mode(v: u16) -> str {
+    match v {
+        0 => "Auto"
+        1 => "Manual"
+        0xFFFF => "Movie"
+        _ => hex_u32(v.to_u32())
+    }
+}
+
+fn fmt_af_mode(v: u16) -> str {
+    match v {
+        0 => "No"
+        1 => "Single Point"
+        256 => "Zone"
+        512 => "Wide/Tracking"
+        _ => hex_u32(v.to_u32())
+    }
+}
+
+fn fmt_shutter_type(v: u16) -> str {
+    match v {
+        0 => "Mechanical"
+        1 => "Electronic"
+        2 => "Electronic (Long Shutter Speed)"
+        3 => "Electronic Front Curtain"
+        _ => hex_u32(v.to_u32())
+    }
+}
+
+/// Decodes the displayed Fujifilm recipe fields present in a MakerNote blob.
+pub fn fuji_fields(maker: [u8]) -> Vec<FujiField> {
+    let entries = fuji_parse(maker) ?? return []
+    let fields: Vec<FujiField> = []
+    let film = fuji_u16(entries, 0x1401u16)
+    if film is .Some(v) {
+        fields.push(FujiField { name: "FilmMode", label: "Film Simulation", value: fmt_film_mode(v) })
+    }
+    let dr = fuji_u16(entries, 0x1400u16)
+    if dr is .Some(v) {
+        fields.push(FujiField { name: "DynamicRange", label: "Dynamic Range", value: fmt_dynamic_range(v) })
+    }
+    let drs = fuji_u16(entries, 0x1402u16)
+    if drs is .Some(v) {
+        fields.push(FujiField { name: "DynamicRangeSetting", label: "DR Setting", value: fmt_dr_setting(v) })
+    }
+    let ddr = fuji_u16(entries, 0x1403u16)
+    if ddr is .Some(v) {
+        fields.push(FujiField { name: "DevelopmentDynamicRange", label: "Development DR", value: "${v}%" })
+    }
+    let grain = fuji_i32(entries, 0x1047u16)
+    if grain is .Some(v) {
+        fields.push(FujiField { name: "GrainEffectRoughness", label: "Grain Effect", value: fmt_grain(v) })
+    }
+    let gsize = fuji_u16(entries, 0x104Cu16)
+    if gsize is .Some(v) {
+        fields.push(FujiField { name: "GrainEffectSize", label: "Grain Size", value: fmt_grain_size(v) })
+    }
+    let chrome = fuji_i32(entries, 0x1048u16)
+    if chrome is .Some(v) {
+        fields.push(FujiField { name: "ColorChromeEffect", label: "Color Chrome Effect", value: fmt_chrome(v) })
+    }
+    let fxblue = fuji_i32(entries, 0x104Eu16)
+    if fxblue is .Some(v) {
+        fields.push(FujiField { name: "ColorChromeFXBlue", label: "Color Chrome FX Blue", value: fmt_chrome(v) })
+    }
+    let highlight = fuji_i32(entries, 0x1041u16)
+    if highlight is .Some(v) {
+        fields.push(FujiField { name: "HighlightTone", label: "Highlight Tone", value: format_tone(v) })
+    }
+    let shadow = fuji_i32(entries, 0x1040u16)
+    if shadow is .Some(v) {
+        fields.push(FujiField { name: "ShadowTone", label: "Shadow Tone", value: format_tone(v) })
+    }
+    let wb = fuji_u16(entries, 0x1002u16)
+    if wb is .Some(v) {
+        fields.push(FujiField { name: "WhiteBalance", label: "White Balance", value: fmt_white_balance(v) })
+    }
+    let sharp = fuji_u16(entries, 0x1001u16)
+    if sharp is .Some(v) {
+        fields.push(FujiField { name: "Sharpness", label: "Sharpness", value: fmt_sharpness(v) })
+    }
+    let sat = fuji_u16(entries, 0x1003u16)
+    if sat is .Some(v) {
+        fields.push(FujiField { name: "Saturation", label: "Color (Saturation)", value: fmt_saturation(v) })
+    }
+    let contrast = fuji_u16(entries, 0x1004u16)
+    if contrast is .Some(v) {
+        fields.push(FujiField { name: "Contrast", label: "Contrast", value: fmt_contrast(v) })
+    }
+    let focus = fuji_u16(entries, 0x1021u16)
+    if focus is .Some(v) {
+        fields.push(FujiField { name: "FocusMode", label: "Focus Mode", value: fmt_focus_mode(v) })
+    }
+    let af = fuji_u16(entries, 0x1022u16)
+    if af is .Some(v) {
+        fields.push(FujiField { name: "AFMode", label: "AF Mode", value: fmt_af_mode(v) })
+    }
+    let shutter = fuji_u16(entries, 0x1050u16)
+    if shutter is .Some(v) {
+        fields.push(FujiField { name: "ShutterType", label: "Shutter Type", value: fmt_shutter_type(v) })
+    }
+    let lmo = fuji_u32(entries, 0x1045u16)
+    if lmo is .Some(v) {
+        let label = if v == 0 { "Off" } else if v == 1 { "On" } else { "Unknown" }
+        fields.push(FujiField { name: "LensModulationOptimizer", label: "Lens Modulation Optimizer", value: label })
+    }
+    let quality = fuji_ascii(entries, 0x1000u16)
+    if quality is .Some(v) {
+        fields.push(FujiField { name: "Quality", label: "Quality", value: v })
+    }
+    fields
+}

@@ -1,0 +1,45 @@
+namespace exifuk
+
+// Small fixed dark palette for the EXIFUK inspector. Every color is sRGB RGBA.
+
+pub struct Palette {
+    pub bg: ui.Color
+    pub panel: ui.Color
+    pub surface: ui.Color
+    pub surface_hover: ui.Color
+    pub border: ui.Color
+    pub text: ui.Color
+    pub muted: ui.Color
+    pub accent: ui.Color
+    pub accent_ink: ui.Color
+    pub danger: ui.Color
+    pub hist_r: ui.Color
+    pub hist_g: ui.Color
+    pub hist_b: ui.Color
+    pub hist_luma: ui.Color
+    pub grid: ui.Color
+}
+
+pub fn palette() -> Palette {
+    Palette {
+        bg: ui.Color.srgb(11u8, 12u8, 14u8, 1.0)
+        panel: ui.Color.srgb(20u8, 22u8, 26u8, 1.0)
+        surface: ui.Color.srgb(28u8, 31u8, 37u8, 1.0)
+        surface_hover: ui.Color.srgb(38u8, 42u8, 50u8, 1.0)
+        border: ui.Color.srgb(48u8, 52u8, 60u8, 1.0)
+        text: ui.Color.srgb(232u8, 235u8, 240u8, 1.0)
+        muted: ui.Color.srgb(148u8, 155u8, 168u8, 1.0)
+        accent: ui.Color.srgb(245u8, 166u8, 35u8, 1.0)
+        accent_ink: ui.Color.srgb(20u8, 16u8, 8u8, 1.0)
+        danger: ui.Color.srgb(226u8, 96u8, 84u8, 1.0)
+        hist_r: ui.Color.srgb(255u8, 86u8, 86u8, 0.92)
+        hist_g: ui.Color.srgb(86u8, 214u8, 128u8, 0.92)
+        hist_b: ui.Color.srgb(96u8, 150u8, 255u8, 0.92)
+        hist_luma: ui.Color.srgb(240u8, 240u8, 240u8, 0.85)
+        grid: ui.Color.srgb(70u8, 76u8, 88u8, 0.55)
+    }
+}
+
+pub fn font(px: f32, face: u8) -> ui.Font {
+    ui.Font.sized(px, face)
+}

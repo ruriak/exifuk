@@ -1,0 +1,54 @@
+namespace exifuk
+
+// Canvas painter for the RGB / luminance histogram (48-segment polylines).
+
+@derive(Copy, Eq, Show)
+pub enum HistMode { Rgb, Luma }
+
+fn draw_histogram_curve(mut c: ui.canvas.Ctx, bins: [u32], max_v: u32, ink: ui.Color, w: f32, h: f32) {
+    if max_v == 0u32 || w <= 0.0 || h <= 0.0 { return }
+    let style = ui.canvas.StrokeStyle.plain(ink)
+    let segments: u64 = 48u64
+    let top_pad = 6.0f32
+    let bottom_pad = 2.0f32
+    let usable_h = h - top_pad - bottom_pad
+    let max_f = max_v.to_f32()
+    let i: u64 = 0u64
+    let prev = ui.canvas.Pt.new(0.0, h - bottom_pad)
+    while i <= segments {
+        let bin = (i * 255u64 + segments / 2u64) / segments
+        let val = if bin < bins.len() { bins[bin] } else { 0u32 }
+        let frac = val.to_f32() / max_f
+        let x = (i.to_f32() / segments.to_f32()) * w
+        let y = h - bottom_pad - frac * usable_h
+        let pt = ui.canvas.Pt.new(x, y)
+        if i > 0u64 { c.line(prev, pt, style) }
+        prev = pt
+        i += 1u64
+    }
+}
+
+pub fn paint_histogram(mut c: ui.canvas.Ctx, hist: Histogram, mode: HistMode, p: Palette) {
+    let w = c.bounds.w
+    let h = c.bounds.h
+    if w <= 0.0 || h <= 0.0 { return }
+    let grid = ui.canvas.StrokeStyle.plain(p.grid)
+    let top = ui.canvas.Pt.new(0.0, 1.0)
+    let mid_y = h * 0.5
+    c.line(ui.canvas.Pt.new(0.0, top.y), ui.canvas.Pt.new(w, top.y), grid)
+    c.line(ui.canvas.Pt.new(0.0, mid_y), ui.canvas.Pt.new(w, mid_y), grid)
+    c.line(ui.canvas.Pt.new(0.0, h - 1.0), ui.canvas.Pt.new(w, h - 1.0), grid)
+    c.line(ui.canvas.Pt.new(w * 0.25, 0.0), ui.canvas.Pt.new(w * 0.25, h), grid)
+    c.line(ui.canvas.Pt.new(w * 0.5, 0.0), ui.canvas.Pt.new(w * 0.5, h), grid)
+    c.line(ui.canvas.Pt.new(w * 0.75, 0.0), ui.canvas.Pt.new(w * 0.75, h), grid)
+    match mode {
+        .Rgb => {
+            draw_histogram_curve(mut c, hist.r, hist.max_rgb, p.hist_r, w, h)
+            draw_histogram_curve(mut c, hist.g, hist.max_rgb, p.hist_g, w, h)
+            draw_histogram_curve(mut c, hist.b, hist.max_rgb, p.hist_b, w, h)
+        }
+        .Luma => {
+            draw_histogram_curve(mut c, hist.luma, hist.max_luma, p.hist_luma, w, h)
+        }
+    }
+}

@@ -1,0 +1,80 @@
+namespace exifuk
+
+// Headless UI tests: draw the full inspector without a GPU and drive messages.
+
+fn demo_document() -> ExifDocument {
+    let doc = empty_exif_document()
+    doc.fields.push(ExifField {
+        name: "Make"
+        label: "Camera Make"
+        value: "FUJIFILM"
+        entry: TagRef { tag: 0x010Fu16, type_code: 2u16, count: 9u32, entry_off: 0u64, ifd: .Ifd0 }
+        format: .Text
+        dirty: false
+    })
+    doc.fields.push(ExifField {
+        name: "ISO"
+        label: "ISO"
+        value: "400"
+        entry: TagRef { tag: 0x8827u16, type_code: 3u16, count: 1u32, entry_off: 0u64, ifd: .Exif }
+        format: .Unsigned
+        dirty: true
+    })
+    doc.fuji.push(FujiField { name: "FilmMode", label: "Film Simulation", value: "Classic Chrome" })
+    doc.fuji.push(FujiField { name: "DynamicRange", label: "Dynamic Range", value: "Standard" })
+    doc
+}
+
+fn demo_state() -> AppState {
+    let s = initial_state()
+    s.has_image = true
+    let .Some(slot) = ui.ExternalSlot.new(1u32) else { return s }
+    s.image_id = ui.ImageId.external(slot)
+    s.image_w = 800u32
+    s.image_h = 600u32
+    let px: Vec<u8> = [0u8, 0u8, 0u8, 255u8, 128u8, 64u8, 32u8, 255u8, 255u8, 255u8, 255u8, 255u8, 10u8, 200u8, 50u8, 255u8]
+    s.hist = histogram_of(px.view_of(), 2u32, 2u32)
+    s.doc = demo_document()
+    s.dirty = true
+    s.path_input = "/photos/fuji_sample.jpg"
+    s.status = "Field updated. Unsaved changes."
+    s
+}
+
+test "draw renders the populated inspector headless in edit mode" {
+    let s = demo_state()
+    s.editing = .Some(0u64)
+    s.edit_buffer = "FUJIFILM"
+    let w = ui.Scene.open<Msg>(512u64, 1280.0, 800.0)
+    let sh = ui.FakeShell {}
+    let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
+    assert w.node_count() > 20u64
+}
+
+test "clicking Open requests the native file picker through the scene" {
+    let s = initial_state()
+    let w = ui.Scene.open<Msg>(512u64, 1280.0, 800.0)
+    let sh = ui.FakeShell {}
+    let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
+    let open_id = ui.key("root").child("topbar").child("open")
+    w.input_with(mut s, ui.Input.Activate { id: open_id }, draw, on_msg)
+    assert s.pending_browse
+    assert s.status == "Choose a JPEG file..."
+    assert !s.status_is_error
+}
+
+test "on_msg handles path, editing buffer and save guard" {
+    let s = initial_state()
+    s.path_input = "photo.jpg"
+    let _ = on_msg(mut s, Msg.OpenRequested, ui.Cmds.new<Msg>())
+    assert s.pending_open is .Some(p) && p == "photo.jpg"
+    s.doc = demo_document()
+    let _ = on_msg(mut s, Msg.StartEdit(1u64), ui.Cmds.new<Msg>())
+    assert s.editing is .Some(1u64)
+    let _ = on_msg(mut s, Msg.EditChanged("800"), ui.Cmds.new<Msg>())
+    assert s.edit_buffer == "800"
+    let _ = on_msg(mut s, Msg.CancelEdit, ui.Cmds.new<Msg>())
+    assert s.editing is .None
+    let _ = on_msg(mut s, Msg.SaveRequested(.Copy), ui.Cmds.new<Msg>())
+    assert s.pending_save is .None && s.status == "No changes to save."
+}

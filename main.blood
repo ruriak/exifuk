@@ -1,0 +1,15 @@
+namespace exifuk
+
+/// EXIFUK entry point: optional CLI path argument opens the inspector window.
+pub fn main() -> u8 {
+    provide { ui.WindowHost, std.sys.Host } {
+        let state = initial_state()
+        let args = std.os.args()
+        if args.len() > 0u64 {
+            let first = args[0].clone()
+            state.path_input = first.clone()
+            state.pending_open = .Some(first)
+        }
+        run_gui(mut state)
+    }
+}
