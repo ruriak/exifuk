@@ -1,9 +1,13 @@
 [Desktop Entry]
 Type=Application
 Name=EXIFUK
+GenericName=EXIF Inspector
 Comment=Fujifilm X-series JPEG EXIF inspector
 Exec=exifuk %f
+TryExec=exifuk
 Icon=exifuk
 Terminal=false
+StartupNotify=true
 Categories=Graphics;Photography;
+Keywords=EXIF;Fujifilm;JPEG;Metadata;Photo;
 MimeType=image/jpeg;

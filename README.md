@@ -23,7 +23,9 @@ re-encoded and stays bit-for-bit identical.
     and save actions.
 - **Iris + blood-drop app icon** (`assets/`): amber lens aperture dripping a small
   blood drop, shown as the in-app logo thumbnail and available as PNG/SVG app icons.
-  Run `assets/install-desktop-entry.sh` to add the desktop entry and taskbar icon.
+  Run `assets/install-desktop-entry.sh` to add the desktop entry and taskbar icon
+  and register **EXIFUK** under **Open With** for `image/jpeg` files in file
+  managers such as Flea.
 - **Pure-Blood JPEG + TIFF/EXIF engine** (`exif/`):
   - Locates the EXIF `APP1` segment in a JPEG.
   - Reads little- and big-endian TIFF headers, IFD0 and ExifIFD.
