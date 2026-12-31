@@ -351,7 +351,8 @@ pub fn on_msg(mut s: AppState, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmd
 pub fn base_name(path: str) -> str {
     let last: u64 = 0u64
     for i in 0u64..path.len() {
-        if path.byte(i) == '/' { last = i + 1u64 }
+        let c = path.byte(i)
+        if c == '/' || c == '\\' { last = i + 1u64 }
     }
     if last == 0u64 { return path.clone() }
     path[last..].clone()
@@ -432,10 +433,11 @@ pub fn draw(s: AppState, mut v: ui.View<Msg>) {
         pad: ui.Insets.zero()
         ..ui.Style.plain()
     })
-    v.key(ui.KeyIn.Char { ch: 111u32 }, ui.Mods { ctrl: true }, .BrowseRequested)
-    v.key(ui.KeyIn.Char { ch: 115u32 }, ui.Mods { ctrl: true }, .SaveRequested(.Copy))
+    let primary_mod = if std.os.macos() { ui.Mods { cmd: true } } else { ui.Mods { ctrl: true } }
+    v.key(ui.KeyIn.Char { ch: 111u32 }, primary_mod, .BrowseRequested)
+    v.key(ui.KeyIn.Char { ch: 115u32 }, primary_mod, .SaveRequested(.Copy))
     if s.editing is .None && !s.editing_note {
-        v.key(ui.KeyIn.Char { ch: 118u32 }, ui.Mods { ctrl: true }, .PasteOpen)
+        v.key(ui.KeyIn.Char { ch: 118u32 }, primary_mod, .PasteOpen)
     }
     if s.has_image && s.editing is .None && !s.editing_note {
         v.key(ui.KeyIn.Left, ui.Mods {}, .PrevImage)

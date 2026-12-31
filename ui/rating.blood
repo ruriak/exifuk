@@ -229,8 +229,19 @@ pub fn apply_photo_mark(mut s: AppState, mark: PhotoMark) {
 }
 
 pub fn ratings_store_path() -> str needs { std.sys.Env } {
+    if std.os.windows() {
+        let base = std.sys.Env.var("LOCALAPPDATA") ?? ""
+        if base.is_empty() { base = std.sys.Env.var("USERPROFILE") ?? "" }
+        if base.is_empty() { return "" }
+        let dir = std.path.join(base, "EXIFUK")
+        return std.path.join(dir, "ratings.json")
+    }
     let home = std.sys.Env.var("HOME") ?? ""
     if home.is_empty() { return "" }
+    if std.os.macos() {
+        let dir = std.path.join(home, "Library/Application Support/EXIFUK")
+        return std.path.join(dir, "ratings.json")
+    }
     std.path.join(home, ".local/share/exifuk/ratings.json")
 }
 

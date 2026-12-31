@@ -1,0 +1,139 @@
+name: Release binaries
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  linux-x86_64:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Blood v0.0.28
+        run: |
+          curl -fsSL https://raw.githubusercontent.com/anomalyco/blood/HEAD/tools/install/install.sh | sh
+          echo "$HOME/.local/blood" >> "$GITHUB_PATH"
+      - name: Install wgpu-native v29
+        run: |
+          sudo apt-get update && sudo apt-get install -y unzip
+          curl -fsSL -o /tmp/wgpu.zip https://github.com/gfx-rs/wgpu-native/releases/download/v29.0.1.1/wgpu-linux-x86_64-release.zip
+          sudo unzip -oq /tmp/wgpu.zip -d /tmp/wgpu
+          sudo mkdir -p /usr/local/lib /usr/local/include/webgpu
+          sudo find /tmp/wgpu -name 'libwgpu_native.so' -exec cp {} /usr/local/lib/ \;
+          sudo find /tmp/wgpu -name 'webgpu.h' -exec cp {} /usr/local/include/webgpu/ \;
+          sudo find /tmp/wgpu -name 'wgpu.h' -exec cp {} /usr/local/include/webgpu/ \;
+      - name: Check, test and build
+        run: |
+          blood check
+          blood test
+          blood lint
+          blood build
+      - name: Package Linux tarball
+        run: |
+          mkdir -p dist/exifuk-linux-x86_64
+          cp exifuk dist/exifuk-linux-x86_64/
+          cp /usr/local/lib/libwgpu_native.so dist/exifuk-linux-x86_64/
+          cp -r assets README.md dist/exifuk-linux-x86_64/
+          tar -C dist -czf dist/exifuk-linux-x86_64.tar.gz exifuk-linux-x86_64
+      - uses: actions/upload-artifact@v4
+        with:
+          name: exifuk-linux-x86_64
+          path: dist/exifuk-linux-x86_64.tar.gz
+
+  macos-arm64:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Blood v0.0.28
+        run: |
+          curl -fsSL https://raw.githubusercontent.com/anomalyco/blood/HEAD/tools/install/install.sh | sh
+          echo "$HOME/.local/blood" >> "$GITHUB_PATH"
+      - name: Check, test and build
+        run: |
+          blood check
+          blood test
+          blood lint
+          blood build
+      - name: Package macOS app bundle
+        run: |
+          mkdir -p dist/EXIFUK.app/Contents/MacOS dist/EXIFUK.app/Contents/Resources
+          cp exifuk dist/EXIFUK.app/Contents/MacOS/exifuk
+          cp assets/icon-512.png dist/EXIFUK.app/Contents/Resources/icon.png
+          cat > dist/EXIFUK.app/Contents/Info.plist <<'PLIST'
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0">
+          <dict>
+            <key>CFBundleName</key><string>EXIFUK</string>
+            <key>CFBundleDisplayName</key><string>EXIFUK</string>
+            <key>CFBundleExecutable</key><string>exifuk</string>
+            <key>CFBundleIdentifier</key><string>art.uriartt.exifuk</string>
+            <key>CFBundlePackageType</key><string>APPL</string>
+            <key>CFBundleShortVersionString</key><string>1.0.0</string>
+            <key>CFBundleVersion</key><string>1</string>
+            <key>CFBundleIconFile</key><string>icon.png</string>
+            <key>LSMinimumSystemVersion</key><string>13.0</string>
+            <key>NSHighResolutionCapable</key><true/>
+            <key>CFBundleDocumentTypes</key>
+            <array>
+              <dict>
+                <key>CFBundleTypeName</key><string>JPEG image</string>
+                <key>CFBundleTypeRole</key><string>Viewer</string>
+                <key>LSItemContentTypes</key><array><string>public.jpeg</string></array>
+              </dict>
+            </array>
+          </dict>
+          </plist>
+          PLIST
+          sed -i '' 's/^          //' dist/EXIFUK.app/Contents/Info.plist
+          ditto -c -k --keepParent dist/EXIFUK.app dist/exifuk-macos-arm64.zip
+      - uses: actions/upload-artifact@v4
+        with:
+          name: exifuk-macos-arm64
+          path: dist/exifuk-macos-arm64.zip
+
+  windows-x86_64:
+    runs-on: windows-latest
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Blood v0.0.28
+        shell: pwsh
+        run: |
+          irm https://raw.githubusercontent.com/anomalyco/blood/HEAD/tools/install/install.ps1 | iex
+          "$env:USERPROFILE\.blood\bin" | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
+      - name: Check, test and build
+        shell: pwsh
+        run: |
+          blood check
+          blood test
+          blood lint
+          blood build
+      - name: Package Windows zip
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path dist | Out-Null
+          Compress-Archive -Path exifuk.exe,README.md,assets -DestinationPath dist/exifuk-windows-x86_64.zip
+      - uses: actions/upload-artifact@v4
+        with:
+          name: exifuk-windows-x86_64
+          path: dist/exifuk-windows-x86_64.zip
+
+  publish:
+    needs: [linux-x86_64, macos-arm64, windows-x86_64]
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          pattern: exifuk-*
+          merge-multiple: true
+      - uses: softprops/action-gh-release@v2
+        with:
+          files: dist/*

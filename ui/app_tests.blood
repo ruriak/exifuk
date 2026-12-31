@@ -79,6 +79,12 @@ test "on_msg handles path, editing buffer and save guard" {
     assert s.pending_save is .None && s.status == "No changes to save."
 }
 
+test "base_name handles POSIX and Windows separators" {
+    assert base_name("/mnt/Photos/fuji.jpg") == "fuji.jpg"
+    assert base_name("C:\\Photos\\fuji.jpg") == "fuji.jpg"
+    assert base_name("plain.jpg") == "plain.jpg"
+}
+
 test "initial status uses the requested open hint" {
     let s = initial_state()
     assert s.status == "Click Open to browse a Picture, or pass a path on the command line."

@@ -749,7 +749,7 @@ pub fn edited_copy_path(path: str) -> str {
     let i: u64 = 0
     while i < path.len() {
         let c = path.byte(i)
-        if c == '/' { slash = i.to_i64(); dot = -1i64 }
+        if c == '/' || c == '\\' { slash = i.to_i64(); dot = -1i64 }
         else if c == '.' { dot = i.to_i64() }
         i += 1
     }

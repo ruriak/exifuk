@@ -72,6 +72,19 @@ keeps the original image stream byte-for-byte identical.
 - Built with Blood `0.0.28` and the official `image`, `ui`, `ui.app` and `ui.tokens`
   packages (all `.Blood` dependencies declared in `package.blood`).
 
+## Platforms
+
+- **Linux x86-64** (Wayland/X11, `wgpu-native`) — primary, fully tested.
+- **macOS arm64** — native AppKit + Metal backend from the Blood `ui` package.
+- **Windows x86-64** — native Direct3D 12 / Win32 backend (experimental in Blood `0.0.28`).
+
+The file picker uses the native dialog per OS (`zenity` on Linux, `osascript` on
+macOS, PowerShell `OpenFileDialog` on Windows). The rating/notes store lives in
+`~/.local/share/exifuk/` on Linux, `~/Library/Application Support/EXIFUK/` on
+macOS and `%LOCALAPPDATA%\EXIFUK\` on Windows. Pushing a `v*` tag runs
+`.github/workflows/release.yml`, which builds and attaches Linux, macOS and
+Windows artifacts to the GitHub Release.
+
 ## Requirements
 
 - Blood `0.0.28` with the `image`, `ui`, `ui.app` and `ui.tokens` packages (all

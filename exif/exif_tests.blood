@@ -253,6 +253,7 @@ fn index_of_field(doc: ExifDocument, name: str) -> i64 {
 test "edited_copy_path inserts suffix before extension" {
     assert edited_copy_path("/photos/beach.jpg") == "/photos/beach_edited.jpg"
     assert edited_copy_path("/photos/beach") == "/photos/beach_edited"
+    assert edited_copy_path("C:\\Photos\\fuji.jpg") == "C:\\Photos\\fuji_edited.jpg"
 }
 
 test "format_tone handles full and half Fujifilm steps" {

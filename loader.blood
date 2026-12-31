@@ -216,13 +216,51 @@ pub enum PickerOutcome {
     Failed(str)
 }
 
+fn applescript_escape(s: str) -> str {
+    let out = s.replace("\\", "\\\\")
+    out.replace("\"", "\\\"")
+}
+
+fn powershell_escape(s: str) -> str {
+    s.replace("'", "''")
+}
+
 fn picker_command(current_path: str) -> std.sys.Command needs { std.sys.Env, std.sys.Fs } {
+    let start = picker_start_dir(current_path)
+    if std.os.macos() {
+        let cmd = std.sys.command("osascript")
+        cmd.args.push("-e")
+        if start.is_empty() {
+            cmd.args.push(r#"POSIX path of (choose file of type {"public.jpeg"} with prompt "Open JPEG with EXIFUK")"#)
+        } else {
+            let script = r#"POSIX path of (choose file of type {"public.jpeg"} with prompt "Open JPEG with EXIFUK" default location POSIX file ""#
+            script.push(applescript_escape(start))
+            script.push(r#"")"#)
+            cmd.args.push(script)
+        }
+        return cmd
+    }
+    if std.os.windows() {
+        let cmd = std.sys.command("powershell")
+        cmd.args.push("-NoProfile")
+        cmd.args.push("-STA")
+        cmd.args.push("-Command")
+        let script = ""
+        script.push(r"Add-Type -AssemblyName System.Windows.Forms; $d = New-Object System.Windows.Forms.OpenFileDialog; $d.Title = 'Open JPEG with EXIFUK'; $d.Filter = 'JPEG images|*.jpg;*.jpeg;*.JPG;*.JPEG|All files|*.*'; ")
+        if !start.is_empty() {
+            script.push(r"$d.InitialDirectory = '")
+            script.push(powershell_escape(start))
+            script.push(r"'; ")
+        }
+        script.push(r"if ($d.ShowDialog() -eq 'OK') { [Console]::Out.Write($d.FileName) }")
+        cmd.args.push(script)
+        return cmd
+    }
     let cmd = std.sys.command("zenity")
     cmd.args.push("--file-selection")
     cmd.args.push("--title=Open JPEG with EXIFUK")
     cmd.args.push("--file-filter=JPEG images | *.jpg *.jpeg *.JPG *.JPEG")
     cmd.args.push("--file-filter=All files | *")
-    let start = picker_start_dir(current_path)
     if !start.is_empty() {
         if start.ends_with("/") {
             cmd.args.push("--filename=${start}")
@@ -257,6 +295,13 @@ pub fn parse_clipboard_path(raw: str) -> Option<str> {
     std.enc.push_percent_decode_lossy(mut decoded, rest)
     let path = decoded.trim().clone()
     if path.is_empty() { return .None }
+    let path = if path.len() >= 3u64 && path.byte(0u64) == '/'
+        && path.byte(2u64) == ':'
+        && ((path.byte(1u64) >= 'A' && path.byte(1u64) <= 'Z') || (path.byte(1u64) >= 'a' && path.byte(1u64) <= 'z')) {
+        path[1u64..].clone()
+    } else {
+        path
+    }
     let low = std.text.ascii_lower_str(path)
     if !low.ends_with(".jpg") && !low.ends_with(".jpeg") { return .None }
     .Some(move path)
@@ -269,7 +314,7 @@ pub fn start_pick_jpeg_file(current_path: str) -> PickerStart needs { std.sys.Pr
     let child = try {
         std.sys.spawn_io(cmd, std.sys.SpawnOptions.piped())?
     } catch {
-        std.sys.IoError { .. } => return .Failed("Could not start the file picker (zenity). Install zenity or pass the path on the command line.")
+        std.sys.IoError { .. } => return .Failed("Could not start the system file picker. Install zenity on Linux or pass the path on the command line.")
     }
     .Started(move child)
 }
@@ -300,6 +345,9 @@ fn picker_start_dir(current_path: str) -> str needs { std.sys.Env, std.sys.Fs } 
         if !parent.is_empty() && (std.sys.Fs.exists(parent) ?? false) { return parent }
     }
     let home = std.sys.Env.var("HOME") ?? ""
+    if home.is_empty() && std.os.windows() {
+        home = std.sys.Env.var("USERPROFILE") ?? ""
+    }
     if home.is_empty() { return "" }
     let pictures = std.path.join(home, "Pictures")
     if std.sys.Fs.exists(pictures) ?? false { return pictures }
@@ -334,4 +382,5 @@ test "parse_clipboard_path accepts plain paths and file URIs" {
     assert parse_clipboard_path("hello world").is_none()
     assert parse_clipboard_path("").is_none()
     assert parse_clipboard_path("file:///tmp/doc.txt").is_none()
+    assert parse_clipboard_path("file:///C:/Photos/fuji.jpg") == .Some("C:/Photos/fuji.jpg")
 }
