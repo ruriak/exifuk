@@ -105,7 +105,8 @@ jobs:
       - name: Install Blood v0.0.28
         shell: pwsh
         run: |
-          irm https://raw.githubusercontent.com/anomalyco/blood/HEAD/tools/install/install.ps1 | iex
+          Invoke-WebRequest -Uri https://raw.githubusercontent.com/anomalyco/blood/HEAD/tools/install/install.ps1 -OutFile "$env:TEMP\install-blood.ps1"
+          pwsh -NoProfile -File "$env:TEMP\install-blood.ps1"
           "$env:LOCALAPPDATA\Programs\Blood\bin" | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
       - name: Check, test and build
         shell: pwsh
