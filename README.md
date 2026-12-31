@@ -64,7 +64,7 @@ include RAF support yet).
   than a 48-sample curve by using all 256 bins.
 - **EXIF orientation applied on load**: rotated shots display upright while the
   original JPEG bytes stay untouched.
-- **Fujifilm RAF reading (Linux only for now)**: `.RAF` containers are parsed
+- **Fujifilm RAF reading (new in 1.2.0, Linux only for now)**: `.RAF` containers are parsed
   natively to extract the embedded JPEG preview; preview, histogram, standard
   EXIF, Fujifilm X Recipe, Fujifilm Camera, GPS, ratings and notes all work. EXIF
   fields are read-only and save actions are disabled for RAF files, so the
@@ -93,9 +93,9 @@ include RAF support yet).
   blood drop, shown as the in-app logo thumbnail and available as PNG/SVG app icons
   plus desktop entry/install script.
 
-## Version 1.1.0
+## Version 1.2.0
 
-- Package version: `1.1.0` (`package.blood`).
+- Package version: `1.2.0` (`package.blood`).
 - Built with Blood `0.0.28` and the official `image`, `ui`, `ui.app` and `ui.tokens`
   packages (all `.Blood` dependencies declared in `package.blood`).
 
@@ -203,7 +203,7 @@ standard EXIF and a Fujifilm MakerNote, generated for the test suite.
 
 ```text
 exifuk/
-├── package.blood            # Package manifest (v1.1.0) and .Blood dependencies
+├── package.blood            # Package manifest (v1.2.0) and .Blood dependencies
 ├── main.blood               # Entry point: CLI path argument + window loop
 ├── loader.blood             # Filesystem, image decode + orientation, histogram,
 │                            #   save boundary, async file picker, clipboard paths
