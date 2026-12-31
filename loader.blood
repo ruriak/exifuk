@@ -115,21 +115,24 @@ test "loads the Fujifilm fixture, edits a field and saves an edited copy" {
     }
 }
 
-pub enum FileDialogOutcome {
+pub enum PickerStart {
+    Started(std.sys.IoChild)
+    Failed(str)
+}
+
+pub enum PickerOutcome {
     Picked(str)
     Cancelled
     Failed(str)
 }
 
-/// Opens the native GTK file chooser (zenity) and returns the selected JPEG path.
-/// Cancelling the dialog maps to `Cancelled`; a missing picker maps to `Failed`.
-pub fn pick_jpeg_file(current_path: str) -> FileDialogOutcome needs { std.sys.Process, std.sys.Env, std.sys.Fs } {
-    let start = picker_start_dir(current_path)
+fn picker_command(current_path: str) -> std.sys.Command needs { std.sys.Env, std.sys.Fs } {
     let cmd = std.sys.command("zenity")
     cmd.args.push("--file-selection")
     cmd.args.push("--title=Open JPEG with EXIFUK")
     cmd.args.push("--file-filter=JPEG images | *.jpg *.jpeg *.JPG *.JPEG")
     cmd.args.push("--file-filter=All files | *")
+    let start = picker_start_dir(current_path)
     if !start.is_empty() {
         if start.ends_with("/") {
             cmd.args.push("--filename=${start}")
@@ -137,15 +140,39 @@ pub fn pick_jpeg_file(current_path: str) -> FileDialogOutcome needs { std.sys.Pr
             cmd.args.push("--filename=${start}/")
         }
     }
-    let output = try {
-        std.sys.Process.run(cmd)?
+    cmd
+}
+
+/// Starts the native GTK file chooser (zenity) without blocking the window loop.
+/// Poll the returned child with `IoChild.try_wait` and finish it with `finish_picker`.
+pub fn start_pick_jpeg_file(current_path: str) -> PickerStart needs { std.sys.Process, std.sys.Env, std.sys.Fs } {
+    let cmd = picker_command(current_path)
+    let child = try {
+        std.sys.spawn_io(cmd, std.sys.SpawnOptions.piped())?
     } catch {
-        std.sys.Nonzero { .. } => return .Cancelled
         std.sys.IoError { .. } => return .Failed("Could not start the file picker (zenity). Install zenity or pass the path on the command line.")
     }
-    let selected = output.stdout.trim().clone()
-    if selected.is_empty() { return .Cancelled }
-    .Picked(move selected)
+    .Started(move child)
+}
+
+/// Closes a finished picker child and maps its exit code/stdout to an outcome.
+pub fn finish_picker(move child: std.sys.IoChild) -> PickerOutcome needs { std.sys.Process } {
+    let output = try {
+        child.close()?
+    } catch {
+        std.sys.IoError { .. } => return .Failed("Could not read the file picker result.")
+    }
+    match output.status {
+        .Code { code } => {
+            if code == 0u8 {
+                let selected = output.stdout.trim().clone()
+                if selected.is_empty() { return .Cancelled }
+                return .Picked(move selected)
+            }
+            .Cancelled
+        }
+        .Signal { .. } | .Unknown => .Cancelled
+    }
 }
 
 fn picker_start_dir(current_path: str) -> str needs { std.sys.Env, std.sys.Fs } {
@@ -158,4 +185,25 @@ fn picker_start_dir(current_path: str) -> str needs { std.sys.Env, std.sys.Fs } 
     let pictures = std.path.join(home, "Pictures")
     if std.sys.Fs.exists(pictures) ?? false { return pictures }
     home
+}
+
+test "finish_picker maps stdout and exit status without blocking the UI layer" {
+    provide { std.sys.SystemProcess } {
+        let cmd = std.sys.command("sh")
+        cmd.args.push("-c")
+        cmd.args.push("printf '  /mnt/Photos/fuji.jpg\\n'")
+        let child = std.sys.spawn_io(cmd, std.sys.SpawnOptions.piped())?
+        match finish_picker(move child) {
+            .Picked(path) => assert path == "/mnt/Photos/fuji.jpg"
+            .Cancelled | .Failed(_) => assert false
+        }
+        let cancel_cmd = std.sys.command("sh")
+        cancel_cmd.args.push("-c")
+        cancel_cmd.args.push("exit 1")
+        let cancel_child = std.sys.spawn_io(cancel_cmd, std.sys.SpawnOptions.piped())?
+        match finish_picker(move cancel_child) {
+            .Cancelled => assert true
+            .Picked(_) | .Failed(_) => assert false
+        }
+    }
 }

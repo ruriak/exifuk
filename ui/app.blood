@@ -558,24 +558,60 @@ pub fn run_gui(mut state: AppState) -> u8 needs { ui.WindowHost, std.sys.Fs, std
     let empty_ev = ui.engine.HostEvent { kind: 0u32, mods: 0u32, a: 0i32, b: 0i32, t_ns: 0u64 }
     let events = std.buf.filled<ui.engine.HostEvent>(32u64, empty_ev)
     let text = ui.OutlineText {}
+    let picker: Option<std.sys.IoChild> = Option<std.sys.IoChild>.None
     while sh.is_open() {
         if state.pending_browse {
             state.pending_browse = false
-            match pick_jpeg_file(state.path_input) {
-                .Picked(path) => {
-                    state.path_input = path.clone()
-                    state.pending_open = .Some(path)
+            if picker.is_none() {
+                match start_pick_jpeg_file(state.path_input) {
+                    .Started(child) => {
+                        let prev = std.mem.replace<Option<std.sys.IoChild>>(mut picker, Option<std.sys.IoChild>.Some(move child))
+                        match move prev {
+                            .Some(old) => old.abort()
+                            .None => {}
+                        }
+                    }
+                    .Failed(message) => {
+                        state.status = message
+                        state.status_is_error = true
+                    }
                 }
-                .Cancelled => {
-                    state.status = "Open cancelled."
-                    state.status_is_error = false
-                }
-                .Failed(message) => {
-                    state.status = message
-                    state.status_is_error = true
-                }
+                w.invalidate()
             }
-            w.invalidate()
+        }
+        if picker.is_some() {
+            let current = std.mem.replace<Option<std.sys.IoChild>>(mut picker, Option<std.sys.IoChild>.None)
+            match move current {
+                .Some(child) => {
+                    let polled = try { child.try_wait()? } catch {
+                        std.sys.IoError { .. } => .Some(std.sys.Exit.Unknown)
+                    }
+                    if polled is .Some(_) {
+                        match finish_picker(move child) {
+                            .Picked(path) => {
+                                state.path_input = path.clone()
+                                state.pending_open = .Some(path)
+                            }
+                            .Cancelled => {
+                                state.status = "Open cancelled."
+                                state.status_is_error = false
+                            }
+                            .Failed(message) => {
+                                state.status = message
+                                state.status_is_error = true
+                            }
+                        }
+                        w.invalidate()
+                    } else {
+                        let prev = std.mem.replace<Option<std.sys.IoChild>>(mut picker, Option<std.sys.IoChild>.Some(move child))
+                        match move prev {
+                            .Some(old) => old.abort()
+                            .None => {}
+                        }
+                    }
+                }
+                .None => {}
+            }
         }
         let open_req = std.mem.replace<Option<str>>(mut state.pending_open, Option<str>.None)
         if open_req is .Some(path) {
@@ -629,11 +665,19 @@ pub fn run_gui(mut state: AppState) -> u8 needs { ui.WindowHost, std.sys.Fs, std
         while i < n {
             let ev = events[i]
             if !sh.route_event_with(ev, mut w, mut state, draw, on_msg) {
+                match move picker {
+                    .Some(child) => child.abort()
+                    .None => {}
+                }
                 return 0u8
             }
             i += 1u64
         }
         if n > 0u64 { w.invalidate() }
+    }
+    match move picker {
+        .Some(child) => child.abort()
+        .None => {}
     }
     0u8
 }

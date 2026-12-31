@@ -156,5 +156,6 @@ All source, comments, identifiers, UI text, tests and documentation are in
   appending many large values eventually fails with a clear error.
 - Image decoding uses the `image` package defaults (32 million pixels, 4096 chunks).
 - The file chooser is provided by `zenity` (the `ui` package has no Linux file-dialog
-  bindings); while the modal chooser is open the EXIFUK window waits for it to close.
+  bindings); it is spawned asynchronously and polled, so the EXIFUK window stays
+  responsive while the dialog is open, even on slow or large folders.
 - Blood is pre-alpha; syntax and package APIs track `v0.0.28`.

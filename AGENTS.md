@@ -43,8 +43,8 @@ inspector for Fujifilm X-series JPEGs.
 ## Files
 
 - `main.blood` — CLI argument and service wiring.
-- `loader.blood` — `load_image_file`, `load_file_safe`, `perform_save`, `pick_jpeg_file`
-  (GTK chooser via `zenity`).
+- `loader.blood` — `load_image_file`, `load_file_safe`, `perform_save`,
+  `start_pick_jpeg_file`/`finish_picker` (async GTK chooser via `zenity`).
 - `exif/{jpeg,tiff,fuji,model}.blood` — parsing, patching, decoding, formatting.
 - `ui/{theme,histogram_view,brand,app}.blood` — palette, canvas, embedded logo, state/draw/messages/loop.
 - `assets/` — app icon SVG/PNGs and desktop entry files.
