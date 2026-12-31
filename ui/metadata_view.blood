@@ -129,13 +129,17 @@ pub fn draw_metadata_list(s: AppState, mut v: ui.View<Msg>, p: Palette) {
                 }
                 v.spacer("fuji_cam_section_gap", ui.Sizing.Fill, ui.Sizing.Fixed(12.0))
             }
-            if s.doc.gps.len() > 0u64 {
+            if s.exif_tab is .Complete || s.doc.gps.len() > 0u64 {
                 v.text("gps_head", "GPS", section_style)
-                for i in 0u64..s.doc.gps.len() {
-                    draw_gps_row(s, mut v, i, p)
-                    if i + 1u64 < s.doc.gps.len() {
-                        v.rect("gps_divider_${i}", ui.Box { w: .Fill, h: .Fixed(1.0), style: divider_style })
+                if s.doc.gps.len() > 0u64 {
+                    for i in 0u64..s.doc.gps.len() {
+                        draw_gps_row(s, mut v, i, p)
+                        if i + 1u64 < s.doc.gps.len() {
+                            v.rect("gps_divider_${i}", ui.Box { w: .Fill, h: .Fixed(1.0), style: divider_style })
+                        }
                     }
+                } else {
+                    v.text("gps_empty", "No GPS location data in this file.", muted_style)
                 }
                 v.spacer("gps_section_gap", ui.Sizing.Fill, ui.Sizing.Fixed(12.0))
             }
