@@ -46,6 +46,6 @@ inspector for Fujifilm X-series JPEGs.
 - `loader.blood` — `load_image_file`, `load_file_safe`, `perform_save`,
   `start_pick_jpeg_file`/`finish_picker` (async GTK chooser via `zenity`).
 - `exif/{jpeg,tiff,fuji,model}.blood` — parsing, patching, decoding, formatting.
-- `ui/{theme,histogram_view,brand,app}.blood` — palette, canvas, embedded logo, state/draw/messages/loop.
+- `ui/{theme,histogram_view,brand,metadata_view,runtime,app}.blood` — palette, canvas, embedded logo, metadata list, window loop, state/draw/messages.
 - `assets/` — app icon SVG/PNGs and desktop entry files.
 - `tests/fixtures/fuji_sample.jpg` — synthetic fixture used by the loader test.

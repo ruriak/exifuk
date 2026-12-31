@@ -1,0 +1,160 @@
+namespace exifuk
+
+// Low-level window loop: drives async file-picker polling, image loading,
+// GPU texture upload, lossless saving and clipboard writes without blocking UI.
+
+fn set_picker(mut slot: Option<std.sys.IoChild>, move child: std.sys.IoChild) needs { std.sys.Process } {
+    let prev = std.mem.replace<Option<std.sys.IoChild>>(mut slot, Option<std.sys.IoChild>.Some(move child))
+    match move prev {
+        .Some(old) => old.abort()
+        .None => {}
+    }
+}
+
+fn abort_picker(move slot: Option<std.sys.IoChild>) needs { std.sys.Process } {
+    match move slot {
+        .Some(child) => child.abort()
+        .None => {}
+    }
+}
+
+fn poll_picker(mut picker: Option<std.sys.IoChild>, mut state: AppState) -> bool needs { std.sys.Process } {
+    if picker.is_none() { return false }
+    let current = std.mem.replace<Option<std.sys.IoChild>>(mut picker, Option<std.sys.IoChild>.None)
+    match move current {
+        .Some(child) => {
+            let polled = try { child.try_wait()? } catch {
+                std.sys.IoError { .. } => .Some(std.sys.Exit.Unknown)
+            }
+            if polled is .Some(_) {
+                match finish_picker(move child) {
+                    .Picked(path) => {
+                        state.path_input = path.clone()
+                        state.pending_open = .Some(path)
+                    }
+                    .Cancelled => {
+                        state.status = "Open cancelled."
+                        state.status_is_error = false
+                    }
+                    .Failed(message) => {
+                        state.status = message
+                        state.status_is_error = true
+                    }
+                }
+                true
+            } else {
+                set_picker(mut picker, move child)
+                false
+            }
+        }
+        .None => false
+    }
+}
+
+/// Low-level window loop (used instead of ui.app.run so decoded pixels can be
+/// uploaded directly through the same `ui.Window` handle).
+pub fn run_gui(mut state: AppState) -> u8 needs { ui.WindowHost, std.sys.Fs, std.sys.Process, std.sys.Env } {
+    let sh = ui.Window.open(1280.0, 800.0, APP_TITLE, ui.tokens.Theme.Dark, ui.SurfaceMode.Standard {})
+    if !sh.is_open() { return 2u8 }
+    defer sh.close()
+    match decode_logo() {
+        .Some(img) => {
+            state.logo_id = sh.upload_image(img.pixels.view_of(), img.w.to_u64(), img.h.to_u64())
+        }
+        .None => {}
+    }
+    let w = ui.Scene.new<Msg>(1280.0, 800.0)
+    let empty_ev = ui.engine.HostEvent { kind: 0u32, mods: 0u32, a: 0i32, b: 0i32, t_ns: 0u64 }
+    let events = std.buf.filled<ui.engine.HostEvent>(32u64, empty_ev)
+    let text = ui.OutlineText {}
+    let picker: Option<std.sys.IoChild> = Option<std.sys.IoChild>.None
+    while sh.is_open() {
+        if state.pending_browse {
+            state.pending_browse = false
+            if picker.is_none() {
+                match start_pick_jpeg_file(state.path_input) {
+                    .Started(child) => set_picker(mut picker, move child)
+                    .Failed(message) => {
+                        state.status = message
+                        state.status_is_error = true
+                    }
+                }
+                w.invalidate()
+            }
+        }
+        if poll_picker(mut picker, mut state) {
+            w.invalidate()
+        }
+        let open_req = std.mem.replace<Option<str>>(mut state.pending_open, Option<str>.None)
+        if open_req is .Some(path) {
+            match load_file_safe(path) {
+                .Loaded(loaded) => {
+                    apply_loaded(mut state, move loaded)
+                    state.siblings = sibling_jpegs(path)
+                }
+                .Failed(message) => {
+                    state.status = message
+                    state.status_is_error = true
+                }
+            }
+            w.invalidate()
+        }
+        let up_req = std.mem.replace<Option<ImageUpload>>(mut state.pending_upload, Option<ImageUpload>.None)
+        if up_req is .Some(up) {
+            if state.image_id.is_none() {
+                state.image_id = sh.upload_image(up.rgba.view_of(), up.w, up.h)
+            } else {
+                state.image_id = sh.replace_image(state.image_id, up.rgba.view_of(), up.w, up.h)
+            }
+            w.invalidate()
+        }
+        let save_req = std.mem.replace<Option<SaveMode>>(mut state.pending_save, Option<SaveMode>.None)
+        if save_req is .Some(mode) {
+            match perform_save(state.doc, mode) {
+                .Saved(path) => {
+                    state.dirty = false
+                    state.confirm_overwrite = false
+                    state.doc.dirty = false
+                    for k in 0u64..state.doc.fields.len() {
+                        state.doc.fields[k].dirty = false
+                    }
+                    state.status = "Saved ${base_name(path)}."
+                    state.status_is_error = false
+                }
+                .Failed(message) => {
+                    state.status = message
+                    state.status_is_error = true
+                }
+            }
+            w.invalidate()
+        }
+        let copy_req = std.mem.replace<Option<str>>(mut state.pending_copy, Option<str>.None)
+        if copy_req is .Some(clip) {
+            if sh.clipboard_write(clip) {
+                state.status = "Fujifilm recipe copied to clipboard."
+                state.status_is_error = false
+            } else {
+                state.status = "Could not write to clipboard."
+                state.status_is_error = true
+            }
+            w.invalidate()
+        }
+        let kind = w.step_host_with(state, mut sh, draw)
+        let active = w.wants_frame()
+        if !(kind is .Idle) || sh.has_pending_submit() || active {
+            let _ = sh.present(mut w, kind, active)
+        }
+        let slice: [ui.engine.HostEvent] = std.buf.slice_mut<ui.engine.HostEvent>(mut events, 0u64, 32u64)
+        let n = sh.poll_window(16u64, mut slice, mut w, text)
+        for i in 0u64..n {
+            let ev = events[i]
+            if !sh.route_event_with(ev, mut w, mut state, draw, on_msg) {
+                abort_picker(move picker)
+                return 0u8
+            }
+        }
+        if n > 0u64 { w.invalidate() }
+    }
+    abort_picker(move picker)
+    0u8
+}

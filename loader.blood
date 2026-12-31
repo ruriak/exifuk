@@ -23,15 +23,65 @@ pub enum SaveOutcome {
     Failed(str)
 }
 
-/// Reads and decodes a JPEG, computes its histogram and parses EXIF (when present).
+/// Applies EXIF Orientation (1..=8) to tightly packed RGBA8 pixels.
+/// Orientation 1 (or unknown values) returns the input buffer untouched.
+pub fn orient_rgba(move pixels: Vec<u8>, w: u32, h: u32, orientation: u16) -> (Vec<u8>, u32, u32) {
+    if orientation < 2u16 || orientation > 8u16 || w == 0u32 || h == 0u32 {
+        return (move pixels, w, h)
+    }
+    let uw = w.to_u64()
+    let uh = h.to_u64()
+    if pixels.len() < uw * uh * 4u64 { return (move pixels, w, h) }
+    let swap = orientation >= 5u16
+    let out_w = if swap { h } else { w }
+    let out_h = if swap { w } else { h }
+    let ouw = out_w.to_u64()
+    let out: Vec<u8> = Vec.filled(uw * uh * 4u64, 0u8)
+    for y in 0u64..uh {
+        for x in 0u64..uw {
+            let dx: u64 = match orientation {
+                2u16 => uw - 1u64 - x
+                3u16 => uw - 1u64 - x
+                4u16 => x
+                5u16 => y
+                6u16 => uh - 1u64 - y
+                7u16 => uh - 1u64 - y
+                _ => y
+            }
+            let dy: u64 = match orientation {
+                2u16 => y
+                3u16 => uh - 1u64 - y
+                4u16 => uh - 1u64 - y
+                5u16 => x
+                6u16 => x
+                7u16 => uw - 1u64 - x
+                _ => uw - 1u64 - x
+            }
+            let s = (y * uw + x) * 4u64
+            let d = (dy * ouw + dx) * 4u64
+            out[d] = pixels[s]
+            out[d + 1u64] = pixels[s + 1u64]
+            out[d + 2u64] = pixels[s + 2u64]
+            out[d + 3u64] = pixels[s + 3u64]
+        }
+    }
+    (move out, out_w, out_h)
+}
+
+/// Reads and decodes a JPEG, applies EXIF orientation, computes its histogram and parses EXIF.
 pub fn load_image_file(path: str) -> LoadedImage needs { std.sys.Fs } fails { std.sys.IoError, image.Error } {
     let bytes = std.sys.Fs.read(path)?
     let decoded = image.decode(bytes.view_of(), image.Caps.default())?
-    let width = decoded.w
-    let height = decoded.h
-    let pixels = decoded.pixels
-    let histogram = histogram_of(pixels.view_of(), width, height)
     let exif = parse_exif_document(path, move bytes) ?? .None
+    let orient: u16 = match exif {
+        .Some(d) => d.orientation
+        .None => 1u16
+    }
+    let oriented = orient_rgba(move decoded.pixels, decoded.w, decoded.h, orient)
+    let pixels = move oriented.0
+    let width = oriented.1
+    let height = oriented.2
+    let histogram = histogram_of(pixels.view_of(), width, height)
     LoadedImage {
         path: path.clone()
         width
@@ -40,6 +90,46 @@ pub fn load_image_file(path: str) -> LoadedImage needs { std.sys.Fs } fails { st
         histogram
         exif
     }
+}
+
+fn is_jpeg_name(name: str) -> bool {
+    let low = std.text.ascii_lower_str(name)
+    low.ends_with(".jpg") || low.ends_with(".jpeg")
+}
+
+/// Returns sorted JPEG file paths in the same directory as `path`.
+pub fn sibling_jpegs(path: str) -> Vec<str> needs { std.sys.Fs } {
+    let parent = std.path.parent(path) ?? ""
+    if parent.is_empty() { return [] }
+    let entries = std.sys.Fs.list(parent) ?? return []
+    let names: Vec<str> = []
+    for entry in entries {
+        if !entry.hidden && is_jpeg_name(entry.name) {
+            names.push(entry.name.clone())
+        }
+    }
+    names.sort()
+    let out: Vec<str> = Vec.with_capacity(names.len())
+    for name in names {
+        out.push(std.path.join(parent, name))
+    }
+    out
+}
+
+/// Steps to the previous (`delta < 0`) or next (`delta > 0`) sibling JPEG, wrapping around.
+pub fn step_sibling_path(siblings: Vec<str>, current: str, delta: i64) -> Option<str> {
+    let n = siblings.len()
+    if n < 2u64 { return .None }
+    let idx: i64 = -1
+    for i in 0u64..n {
+        if siblings[i] == current {
+            idx = i.to_i64()
+            break
+        }
+    }
+    if idx < 0 { return .None }
+    let ni = ((idx + delta) % n.to_i64() + n.to_i64()) % n.to_i64()
+    .Some(siblings[ni.to_u64()].clone())
 }
 
 pub fn load_file_safe(path: str) -> LoadOutcome needs { std.sys.Fs } {

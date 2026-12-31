@@ -62,7 +62,7 @@ pub fn jpeg_exif_segment(bytes: [u8]) -> Option<ExifSegment> {
 }
 
 /// Extracts the TIFF block (everything after "Exif\0\0") from a JPEG.
-priv fn jpeg_tiff_bytes(bytes: [u8]) -> Option<(ExifSegment, Vec<u8>)> {
+pub fn jpeg_tiff_bytes(bytes: [u8]) -> Option<(ExifSegment, Vec<u8>)> {
     let .Some(seg) = jpeg_exif_segment(bytes) else { return .None }
     let tiff_start = seg.payload_start + 6
     let out: Vec<u8> = Vec.with_capacity(seg.payload_end - tiff_start)

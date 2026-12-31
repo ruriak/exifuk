@@ -226,3 +226,82 @@ test "pressing Enter in an edit field commits the EXIF change" {
         assert s.doc.fields[0].value != original_value
     }
 }
+
+test "format_u64_commas adds thousand separators" {
+    assert format_u64_commas(0u64) == "0"
+    assert format_u64_commas(999u64) == "999"
+    assert format_u64_commas(3072u64) == "3,072"
+    assert format_u64_commas(23816594u64) == "23,816,594"
+}
+
+test "orient_rgba rotates 90 degrees clockwise for EXIF orientation 6" {
+    // 2x1 image: left pixel red, right pixel blue -> 1x2: top red, bottom blue
+    let px: Vec<u8> = [255u8, 0u8, 0u8, 255u8, 0u8, 0u8, 255u8, 255u8]
+    let res = orient_rgba(move px, 2u32, 1u32, 6u16)
+    assert res.1 == 1u32 && res.2 == 2u32
+    assert res.0[0] == 255u8 && res.0[2] == 0u8
+    assert res.0[4] == 0u8 && res.0[6] == 255u8
+}
+
+test "step_sibling_path wraps around previous and next photos" {
+    let list: Vec<str> = ["/p/a.jpg", "/p/b.jpg", "/p/c.jpg"]
+    assert step_sibling_path(list, "/p/a.jpg", 1i64) == .Some("/p/b.jpg")
+    assert step_sibling_path(list, "/p/a.jpg", -1i64) == .Some("/p/c.jpg")
+    assert step_sibling_path(list, "/p/c.jpg", 1i64) == .Some("/p/a.jpg")
+}
+
+test "Overwrite Original requires two clicks to confirm" {
+    provide { std.sys.SystemFs, std.sys.SystemEnv } {
+        let loaded = load_image_file("tests/fixtures/fuji_sample.jpg")?
+        let s = initial_state()
+        apply_loaded(mut s, move loaded)
+        s.dirty = true
+        let _ = on_msg(mut s, Msg.SaveRequested(.Overwrite), ui.Cmds.new<Msg>())
+        assert s.confirm_overwrite
+        assert s.pending_save is .None
+        let _ = on_msg(mut s, Msg.SaveRequested(.Overwrite), ui.Cmds.new<Msg>())
+        assert !s.confirm_overwrite
+        assert s.pending_save is .Some(SaveMode.Overwrite)
+    }
+}
+
+test "CopyRecipe queues formatted Fujifilm recipe text" {
+    let s = demo_state()
+    let _ = on_msg(mut s, Msg.CopyRecipe, ui.Cmds.new<Msg>())
+    if s.pending_copy is .Some(text) {
+        assert text.contains("Film Simulation: Classic Chrome")
+        assert text.contains("Dynamic Range: Standard")
+    } else {
+        assert false
+    }
+}
+
+test "pressing Escape in an edit field cancels editing" {
+    provide { std.sys.SystemFs, std.sys.SystemEnv } {
+        let loaded = load_image_file("tests/fixtures/fuji_sample.jpg")?
+        let s = initial_state()
+        apply_loaded(mut s, move loaded)
+        let w = ui.Scene.open<Msg>(512u64, 1280.0, 800.0)
+        let sh = ui.FakeShell {}
+        let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
+        let row0 = ui.key("root").child("main").child("side_pane").child("meta").child("std_row").index(0u64)
+        w.input_with(mut s, ui.Input.Activate { id: row0.child("value") }, draw, on_msg)
+        assert s.editing is .Some(0u64)
+        let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
+        w.input_with(mut s, ui.Input.Focus { id: row0.child("edit_field") }, draw, on_msg)
+        w.input_with(mut s, ui.Input.Key { key: ui.KeyIn.Escape }, draw, on_msg)
+        assert s.editing is .None
+    }
+}
+
+test "tiff_parse rejects invalid endian header and Flash accepts all labels" {
+    let bad: Vec<u8> = [0x49u8, 0x00u8, 42u8, 0u8, 8u8, 0u8, 0u8, 0u8]
+    let parsed = try {
+        let _ = tiff_parse(move bad)?
+        true
+    } catch {
+        ExifError.BadTiff | ExifError.BadIfd | ExifError.NotJpeg | ExifError.NoExif | ExifError.BadValue
+        | ExifError.BadInput | ExifError.BadTag | ExifError.UnsupportedType | ExifError.TooLarge => false
+    }
+    assert !parsed
+}

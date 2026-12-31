@@ -37,6 +37,7 @@ pub struct ExifField {
 pub struct ExifDocument {
     pub path: str
     pub file_size: u64
+    pub orientation: u16
     pub fields: Vec<ExifField>
     pub fuji: Vec<FujiField>
     pub dirty: bool
@@ -113,11 +114,6 @@ fn format_decimal(num: i64, den: i64, decimals: u32, trim_zeros: bool) -> str {
         return s[0..end].clone()
     }
     s
-}
-
-fn rat_f64(r: Rational) -> f64 {
-    if r.den == 0 { return 0.0 }
-    r.num.to_f64() / r.den.to_f64()
 }
 
 fn format_exposure_time(r: Rational) -> str {
@@ -257,10 +253,13 @@ fn format_field_value(doc: TiffImage, entry: TagRef, fmt: FieldFormat) -> Option
 
 /// Builds the standard + Fujifilm field document from raw JPEG bytes.
 pub fn parse_exif_document(path: str, move original: Vec<u8>) -> Option<ExifDocument> fails { ExifError } {
-    let .Some(seg) = jpeg_exif_segment(original) else { return .None }
-    let tiff_bytes: Vec<u8> = Vec.with_capacity(seg.payload_end - seg.payload_start - 6)
-    tiff_bytes.push_bytes(original[seg.payload_start + 6..seg.payload_end])
-    let tiff = tiff_parse(move tiff_bytes)?
+    let .Some(pair) = jpeg_tiff_bytes(original) else { return .None }
+    let seg = pair.0
+    let tiff = tiff_parse(move pair.1)?
+    let orientation: u16 = match tiff_find(tiff, tiff.ifd0_off, 0x0112u16, .Ifd0) {
+        .Some(e) => tiff_scalar_u16(tiff, e) ?? 1u16
+        .None => 1u16
+    }
     let defs = standard_defs()
     let fields: Vec<ExifField> = Vec.with_capacity(defs.len())
     for def in defs {
@@ -284,6 +283,7 @@ pub fn parse_exif_document(path: str, move original: Vec<u8>) -> Option<ExifDocu
     .Some(ExifDocument {
         path: path.clone()
         file_size: size
+        orientation
         fields
         fuji
         dirty: false
@@ -308,8 +308,12 @@ fn parse_decimal_rational(text: str) -> Option<Rational> {
     while start < nlen {
         let c = t.byte(start)
         if c >= '0' && c <= '9' {
+            if digits >= 15u64 { return .None }
             num = num * 10i64 + (c - '0').to_i64()
-            if seen_dot { frac_digits += 1u32 }
+            if seen_dot {
+                if frac_digits >= 9u32 { return .None }
+                frac_digits += 1u32
+            }
             digits += 1u64
         } else if c == '.' && !seen_dot {
             seen_dot = true
@@ -354,18 +358,16 @@ fn find_byte(s: str, needle: u8) -> Option<u64> {
     .None
 }
 
-fn trim_suffix(text: str, suffix: str) -> str {
+fn trim_suffix_ci(text: str, suffix_lower: str) -> str {
     let t = text.trim()
-    if t.ends_with(suffix) { t[0..t.len() - suffix.len()].trim() } else { t }
+    let low = std.text.ascii_lower_str(t)
+    if low.ends_with(suffix_lower) { t[0..t.len() - suffix_lower.len()].trim() } else { t }
 }
 
-fn trim_prefix(text: str, prefix: str) -> str {
+fn trim_prefix_ci(text: str, prefix_lower: str) -> str {
     let t = text.trim()
-    if t.starts_with(prefix) { t[prefix.len()..].trim() } else { t }
-}
-
-fn parse_fraction_value(text: str) -> Option<Rational> {
-    parse_rational_text(text)
+    let low = std.text.ascii_lower_str(t)
+    if low.starts_with(prefix_lower) { t[prefix_lower.len()..].trim() } else { t }
 }
 
 fn parse_enum_u32(fmt: FieldFormat, text: str) -> Option<u32> {
@@ -399,12 +401,25 @@ fn parse_enum_u32(fmt: FieldFormat, text: str) -> Option<u32> {
         .Flash => match low {
             "no flash" => .Some(0)
             "fired" => .Some(1)
+            "fired, return not detected" => .Some(5)
             "fired, return detected" => .Some(7)
             "on, did not fire" => .Some(8)
+            "fired, compulsory" => .Some(9)
             "off, did not fire" => .Some(16)
             "auto, did not fire" => .Some(24)
             "fired, auto" => .Some(25)
+            "fired, auto, return not detected" => .Some(29)
+            "fired, auto, return detected" => .Some(31)
             "no flash function" => .Some(32)
+            "fired, red-eye reduction" => .Some(65)
+            "fired, red-eye reduction, return not detected" => .Some(69)
+            "fired, red-eye reduction, return detected" => .Some(71)
+            "fired, compulsory, red-eye reduction" => .Some(73)
+            "fired, compulsory, red-eye reduction, return not detected" => .Some(77)
+            "fired, compulsory, red-eye reduction, return detected" => .Some(79)
+            "fired, auto, red-eye reduction" => .Some(89)
+            "fired, auto, red-eye reduction, return not detected" => .Some(93)
+            "fired, auto, red-eye reduction, return detected" => .Some(95)
             _ => .None
         }
         .ColorSpace => match low {
@@ -424,12 +439,13 @@ fn parse_u32_opt(text: str) -> Option<u32> {
     .Some(parsed)
 }
 
-fn write_le_u16(mut out: std.bytes.Bytes, v: u16) { out.push_u16_le(v) }
-fn write_be_u16(mut out: std.bytes.Bytes, v: u16) { out.push_u16_be(v) }
-fn write_le_u32(mut out: std.bytes.Bytes, v: u32) { out.push_u32_le(v) }
-fn write_be_u32(mut out: std.bytes.Bytes, v: u32) { out.push_u32_be(v) }
-fn write_le_i32(mut out: std.bytes.Bytes, v: i32) { out.push_u32_le(v.to_u32()) }
-fn write_be_i32(mut out: std.bytes.Bytes, v: i32) { out.push_u32_be(v.to_u32()) }
+fn push_u16(mut out: std.bytes.Bytes, endian: Endian, v: u16) {
+    match endian { .Little => out.push_u16_le(v), .Big => out.push_u16_be(v) }
+}
+
+fn push_u32(mut out: std.bytes.Bytes, endian: Endian, v: u32) {
+    match endian { .Little => out.push_u32_le(v), .Big => out.push_u32_be(v) }
+}
 
 fn encode_field_value(endian: Endian, entry: TagRef, fmt: FieldFormat, text: str) -> (u16, u32, Vec<u8>) fails { ExifError } {
     match fmt {
@@ -444,38 +460,39 @@ fn encode_field_value(endian: Endian, entry: TagRef, fmt: FieldFormat, text: str
             let bytes = std.bytes.Bytes.new()
             if entry.type_code == 3u16 {
                 if v > 65535u32 { fail .BadInput }
-                match endian { .Little => write_le_u16(mut bytes, v.to_u16()), .Big => write_be_u16(mut bytes, v.to_u16()) }
+                push_u16(mut bytes, endian, v.to_u16())
                 (3u16, 1u32, std.bytes.Bytes.into_vec(move bytes))
             } else {
-                match endian { .Little => write_le_u32(mut bytes, v), .Big => write_be_u32(mut bytes, v) }
+                push_u32(mut bytes, endian, v)
                 (4u16, 1u32, std.bytes.Bytes.into_vec(move bytes))
             }
         }
         .ExposureTime | .Aperture | .FocalLength | .ExposureBias => {
             let r = match fmt {
-                .ExposureTime => parse_rational_text(trim_suffix(text, "s")) ?? fail .BadInput
-                .Aperture => parse_fraction_value(trim_prefix(trim_prefix(text, "f/"), "F/")) ?? fail .BadInput
-                .FocalLength => parse_rational_text(trim_suffix(text, "mm")) ?? fail .BadInput
-                .ExposureBias => parse_rational_text(trim_suffix(text, "EV")) ?? fail .BadInput
+                .ExposureTime => parse_rational_text(trim_suffix_ci(text, "s")) ?? fail .BadInput
+                .Aperture => parse_rational_text(trim_prefix_ci(text, "f/")) ?? fail .BadInput
+                .FocalLength => parse_rational_text(trim_suffix_ci(text, "mm")) ?? fail .BadInput
+                .ExposureBias => parse_rational_text(trim_suffix_ci(text, "ev")) ?? fail .BadInput
                 _ => fail .BadInput
             }
             let signed = fmt is .ExposureBias || entry.type_code == 10u16
             let bytes = std.bytes.Bytes.new()
             if signed {
-                let n = clamp_i32(r.num)
-                let d = clamp_i32(r.den)
-                match endian { .Little => { write_le_i32(mut bytes, n); write_le_i32(mut bytes, d) }, .Big => { write_be_i32(mut bytes, n); write_be_i32(mut bytes, d) } }
+                push_u32(mut bytes, endian, clamp_i32(r.num).to_u32())
+                push_u32(mut bytes, endian, clamp_i32(r.den).to_u32())
                 (10u16, 1u32, std.bytes.Bytes.into_vec(move bytes))
             } else {
-                if r.num < 0 || r.den <= 0 { fail .BadInput }
-                match endian { .Little => { write_le_u32(mut bytes, r.num.to_u32()); write_le_u32(mut bytes, r.den.to_u32()) }, .Big => { write_be_u32(mut bytes, r.num.to_u32()); write_be_u32(mut bytes, r.den.to_u32()) } }
+                if r.num < 0 || r.den <= 0 || r.num > 4294967295i64 || r.den > 4294967295i64 { fail .BadInput }
+                push_u32(mut bytes, endian, r.num.to_u32())
+                push_u32(mut bytes, endian, r.den.to_u32())
                 (5u16, 1u32, std.bytes.Bytes.into_vec(move bytes))
             }
         }
         .ExposureProgram | .MeteringMode | .Flash | .ColorSpace => {
             let v = parse_enum_u32(fmt, text) ?? fail .BadInput
+            if v > 65535u32 { fail .BadInput }
             let bytes = std.bytes.Bytes.new()
-            match endian { .Little => write_le_u16(mut bytes, v.to_u16()), .Big => write_be_u16(mut bytes, v.to_u16()) }
+            push_u16(mut bytes, endian, v.to_u16())
             (3u16, 1u32, std.bytes.Bytes.into_vec(move bytes))
         }
     }
@@ -497,6 +514,7 @@ pub fn set_field(mut doc: ExifDocument, index: u64, text: str) -> () fails { Exi
     tiff_set_raw(mut doc.tiff, entry, type_code, count, bytes.view_of())?
     let updated = TagRef { tag: entry.tag, type_code, count, entry_off: entry.entry_off, ifd: entry.ifd }
     let display = format_field_value(doc.tiff, updated, fmt) ?? text.clone()
+    doc.fields[index].entry = updated
     doc.fields[index].value = display
     doc.fields[index].dirty = true
     doc.dirty = true
@@ -530,6 +548,7 @@ pub fn empty_exif_document() -> ExifDocument {
     ExifDocument {
         path: ""
         file_size: 0u64
+        orientation: 1u16
         fields: []
         fuji: []
         dirty: false

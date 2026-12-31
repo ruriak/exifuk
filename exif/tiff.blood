@@ -97,10 +97,12 @@ pub fn tiff_write_u32(mut bytes: Vec<u8>, off: u64, value: u32, endian: Endian) 
 
 pub fn tiff_parse(move bytes: Vec<u8>) -> TiffImage fails { ExifError } {
     if bytes.len() < 8 { fail .BadTiff }
-    let endian: Endian = match bytes[0] {
-        0x49 => Endian.Little
-        0x4D => Endian.Big
-        _ => fail .BadTiff
+    let endian: Endian = if bytes[0] == 0x49 && bytes[1] == 0x49 {
+        Endian.Little
+    } else if bytes[0] == 0x4D && bytes[1] == 0x4D {
+        Endian.Big
+    } else {
+        fail .BadTiff
     }
     if tiff_read_u16(bytes, 2, endian)? != 42 { fail .BadTiff }
     let ifd0_off = tiff_read_u32(bytes, 4, endian)?.to_u64()

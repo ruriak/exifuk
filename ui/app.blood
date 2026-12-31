@@ -23,12 +23,15 @@ pub struct AppState {
     pub editing: Option<u64>
     pub edit_buffer: str
     pub path_input: str
+    pub siblings: Vec<str>
     pub status: str
     pub status_is_error: bool
     pub dirty: bool
+    pub confirm_overwrite: bool
     pub pending_open: Option<str>
     pub pending_browse: bool
     pub pending_save: Option<SaveMode>
+    pub pending_copy: Option<str>
     pub pending_upload: Option<ImageUpload>
 }
 
@@ -36,11 +39,14 @@ pub enum Msg {
     PathChanged(str)
     BrowseRequested
     OpenRequested
+    PrevImage
+    NextImage
     StartEdit(u64)
     EditChanged(str)
     CommitEdit
     CancelEdit
     HistogramMode(HistMode)
+    CopyRecipe
     SaveRequested(SaveMode)
 }
 
@@ -57,12 +63,15 @@ pub fn initial_state() -> AppState {
         editing: Option<u64>.None
         edit_buffer: ""
         path_input: ""
+        siblings: []
         status: "Click Open to browse a Picture, or pass a path on the command line."
         status_is_error: false
         dirty: false
+        confirm_overwrite: false
         pending_open: Option<str>.None
         pending_browse: false
         pending_save: Option<SaveMode>.None
+        pending_copy: Option<str>.None
         pending_upload: Option<ImageUpload>.None
     }
 }
@@ -82,6 +91,7 @@ pub fn apply_loaded(mut s: AppState, move loaded: LoadedImage) {
     s.edit_buffer = ""
     s.path_input = loaded.path.clone()
     s.dirty = false
+    s.confirm_overwrite = false
     s.pending_upload = .Some(ImageUpload {
         rgba: move loaded.pixels
         w: loaded.width.to_u64()
@@ -101,11 +111,13 @@ pub fn on_msg(mut s: AppState, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmd
             s.path_input = move value
         }
         .BrowseRequested => {
+            s.confirm_overwrite = false
             s.pending_browse = true
             s.status = "Choose a JPEG file..."
             s.status_is_error = false
         }
         .OpenRequested => {
+            s.confirm_overwrite = false
             let p = s.path_input.trim().clone()
             if p.is_empty() {
                 s.status = "Enter a JPEG path first."
@@ -116,13 +128,33 @@ pub fn on_msg(mut s: AppState, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmd
                 s.status_is_error = false
             }
         }
+        .PrevImage => {
+            s.confirm_overwrite = false
+            if step_sibling_path(s.siblings, s.path_input, -1i64) is .Some(next) {
+                s.path_input = next.clone()
+                s.pending_open = .Some(move next)
+                s.status = "Opening previous image..."
+                s.status_is_error = false
+            }
+        }
+        .NextImage => {
+            s.confirm_overwrite = false
+            if step_sibling_path(s.siblings, s.path_input, 1i64) is .Some(next) {
+                s.path_input = next.clone()
+                s.pending_open = .Some(move next)
+                s.status = "Opening next image..."
+                s.status_is_error = false
+            }
+        }
         .StartEdit(index) => {
+            s.confirm_overwrite = false
             if index < s.doc.fields.len() {
                 let current = s.doc.fields[index].value.clone()
                 s.editing = .Some(index)
                 s.edit_buffer = move current
-                s.status = "Editing ${s.doc.fields[index].label}. Apply or cancel."
+                s.status = "Editing ${s.doc.fields[index].label}. Press Enter to apply or Esc to cancel."
                 s.status_is_error = false
+                cmds.focus(edit_field_id(index))
             }
         }
         .EditChanged(value) => {
@@ -144,6 +176,7 @@ pub fn on_msg(mut s: AppState, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmd
                         s.editing = Option<u64>.None
                         s.edit_buffer = ""
                         s.dirty = true
+                        s.confirm_overwrite = false
                         s.status = "Field updated. Unsaved changes."
                         s.status_is_error = false
                     } else {
@@ -159,17 +192,34 @@ pub fn on_msg(mut s: AppState, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmd
         .CancelEdit => {
             s.editing = Option<u64>.None
             s.edit_buffer = ""
+            s.confirm_overwrite = false
             s.status = "Edit cancelled."
             s.status_is_error = false
         }
         .HistogramMode(mode) => {
             s.hist_mode = mode
         }
-        .SaveRequested(mode) => {
-            if !s.dirty || !document_has_exif(s.doc) {
-                s.status = "No changes to save."
+        .CopyRecipe => {
+            if s.doc.fuji.len() == 0u64 {
+                s.status = "No Fujifilm recipe to copy."
                 s.status_is_error = false
             } else {
+                s.pending_copy = .Some(format_fuji_recipe(s.doc.fuji))
+                s.status = "Copying Fujifilm recipe..."
+                s.status_is_error = false
+            }
+        }
+        .SaveRequested(mode) => {
+            if !s.dirty || !document_has_exif(s.doc) {
+                s.confirm_overwrite = false
+                s.status = "No changes to save."
+                s.status_is_error = false
+            } else if mode is .Overwrite && !s.confirm_overwrite {
+                s.confirm_overwrite = true
+                s.status = "Click Confirm Overwrite to replace the original file."
+                s.status_is_error = false
+            } else {
+                s.confirm_overwrite = false
                 s.pending_save = .Some(mode)
                 s.status = "Saving..."
                 s.status_is_error = false
@@ -179,15 +229,28 @@ pub fn on_msg(mut s: AppState, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmd
     cmds
 }
 
-fn base_name(path: str) -> str {
+pub fn base_name(path: str) -> str {
     let last: u64 = 0u64
-    let i: u64 = 0u64
-    while i < path.len() {
+    for i in 0u64..path.len() {
         if path.byte(i) == '/' { last = i + 1u64 }
-        i += 1u64
     }
     if last == 0u64 { return path.clone() }
     path[last..].clone()
+}
+
+pub fn format_u64_commas(n: u64) -> str {
+    let raw = "${n}"
+    let len = raw.len()
+    if len <= 3u64 { return raw }
+    let out = ""
+    for i in 0u64..len {
+        let rem = len - i
+        if i > 0u64 && rem % 3u64 == 0u64 {
+            out.push(",")
+        }
+        out.push(raw[i..i + 1u64])
+    }
+    out
 }
 
 pub fn draw(s: AppState, mut v: ui.View<Msg>) {
@@ -198,6 +261,12 @@ pub fn draw(s: AppState, mut v: ui.View<Msg>) {
         pad: ui.Insets.zero()
         ..ui.Style.plain()
     })
+    v.key(ui.KeyIn.Char { ch: 111u32 }, ui.Mods { ctrl: true }, .BrowseRequested)
+    v.key(ui.KeyIn.Char { ch: 115u32 }, ui.Mods { ctrl: true }, .SaveRequested(.Copy))
+    if s.editing is .None {
+        v.key(ui.KeyIn.Left, ui.Mods {}, .PrevImage)
+        v.key(ui.KeyIn.Right, ui.Mods {}, .NextImage)
+    }
     v.col("root", ui.Box { w: .Fill, h: .Fill, gap: 0.0, style: root_style }) { mut v =>
         draw_top_bar(s, mut v, p)
         v.row("main", ui.Box { w: .Fill, h: .Fill, gap: 0.0 }) { mut v =>
@@ -226,6 +295,16 @@ fn draw_top_bar(s: AppState, mut v: ui.View<Msg>, p: Palette) {
         font: font(12.0, ui.FACE_REGULAR)
         ..ui.Style.plain()
     })
+    let nav_style = v.style(ui.Style {
+        bg: .Some(p.surface)
+        hover_bg: .Some(p.surface_hover)
+        pressed_bg: .Some(p.border)
+        color: .Some(p.text)
+        radius: 6.0
+        pad: ui.Insets.xy(10.0, 6.0)
+        font: font(12.0, ui.FACE_SEMIBOLD)
+        ..ui.Style.plain()
+    })
     let open_style = v.style(ui.Style {
         bg: .Some(p.accent)
         hover_bg: .Some(p.accent)
@@ -248,6 +327,10 @@ fn draw_top_bar(s: AppState, mut v: ui.View<Msg>, p: Palette) {
             v.describe_image("EXIFUK logo: camera lens iris dripping a blood drop")
         }
         v.text_box("title", APP_TITLE, ui.Sizing.Hug, ui.Sizing.Hug, title_style)
+        if s.siblings.len() > 1u64 {
+            v.button_styled("prev", "<", nav_style, .PrevImage)
+            v.button_styled("next", ">", nav_style, .NextImage)
+        }
         v.field("path", "", s.path_input, ui.FieldSpec { w: .Fill, h: ui.Sizing.Fixed(30.0), style: field_style }, { move value => Msg.PathChanged(value) })
         v.on_key(ui.KeyIn.Enter, ui.Mods {}, .OpenRequested)
         v.button_styled("open", "Open", open_style, .BrowseRequested)
@@ -359,154 +442,15 @@ fn draw_side_pane(s: AppState, mut v: ui.View<Msg>, p: Palette, vp: ui.Size) {
             paint_histogram(mut c, s.hist, s.hist_mode, p)
         })
         if s.has_image {
-            v.text("hist_stats", "${s.hist.pixels} px  |  black ${s.hist.black_clipped}  |  white ${s.hist.white_clipped}", small_style)
+            let px_str = format_u64_commas(s.hist.pixels)
+            let blk_str = format_u64_commas(s.hist.black_clipped)
+            let wht_str = format_u64_commas(s.hist.white_clipped)
+            v.text("hist_stats", "${px_str} px  |  black ${blk_str}  |  white ${wht_str}", small_style)
         } else {
             v.text("hist_stats", "No image loaded", small_style)
         }
         draw_metadata_list(s, mut v, p)
         draw_footer(s, mut v, p)
-    }
-}
-
-fn draw_metadata_list(s: AppState, mut v: ui.View<Msg>, p: Palette) {
-    let section_style = v.style(ui.Style {
-        font: font(10.5, ui.FACE_SEMIBOLD)
-        color: .Some(p.accent)
-        ..ui.Style.plain()
-    })
-    let muted_style = v.style(ui.Style {
-        font: font(12.0, ui.FACE_REGULAR)
-        color: .Some(p.muted)
-        ..ui.Style.plain()
-    })
-    v.scroll("meta", ui.Box { w: .Fill, h: .Fill, gap: 2.0 }, |mut v| {
-        if !document_has_exif(s.doc) {
-            v.text("no_exif", "No EXIF metadata found in this file.", muted_style)
-        } else {
-            if s.doc.fields.len() > 0u64 {
-                v.text("std_head", "STANDARD EXIF", section_style)
-                let i: u64 = 0u64
-                while i < s.doc.fields.len() {
-                    draw_field_row(s, mut v, i, p)
-                    i += 1u64
-                }
-                v.spacer("std_section_gap", ui.Sizing.Fill, ui.Sizing.Fixed(12.0))
-            }
-            if s.doc.fuji.len() > 0u64 {
-                v.text("fuji_head", "FUJIFILM X RECIPE", section_style)
-                let i: u64 = 0u64
-                while i < s.doc.fuji.len() {
-                    draw_fuji_row(s, mut v, i, p)
-                    i += 1u64
-                }
-                v.spacer("fuji_section_gap", ui.Sizing.Fill, ui.Sizing.Fixed(12.0))
-            }
-            v.spacer("meta_end_gap", ui.Sizing.Fill, ui.Sizing.Fixed(8.0))
-        }
-    })
-}
-
-fn draw_field_row(s: AppState, mut v: ui.View<Msg>, i: u64, p: Palette) {
-    let row_style = v.style(ui.Style {
-        bg: .Some(p.panel)
-        hover_bg: .Some(p.surface)
-        radius: 5.0
-        pad: ui.Insets.xy(6.0, 4.0)
-        ..ui.Style.plain()
-    })
-    let label_style = v.style(ui.Style {
-        font: font(11.0, ui.FACE_MEDIUM)
-        color: .Some(p.muted)
-        ..ui.Style.plain()
-    })
-    let value_style = v.style(ui.Style {
-        font: font(12.0, ui.FACE_REGULAR)
-        color: .Some(p.text)
-        ..ui.Style.plain()
-    })
-    let dirty_style = v.style(ui.Style {
-        font: font(12.0, ui.FACE_SEMIBOLD)
-        color: .Some(p.accent)
-        ..ui.Style.plain()
-    })
-    let field_style = v.style(ui.Style {
-        bg: .Some(p.surface)
-        color: .Some(p.text)
-        radius: 5.0
-        pad: ui.Insets.xy(8.0, 4.0)
-        font: font(12.0, ui.FACE_REGULAR)
-        ..ui.Style.plain()
-    })
-    let compact_style = v.style(ui.Style {
-        bg: .Some(p.surface)
-        hover_bg: .Some(p.surface_hover)
-        pressed_bg: .Some(p.border)
-        color: .Some(p.text)
-        radius: 5.0
-        pad: ui.Insets.xy(7.0, 3.0)
-        font: font(12.0, ui.FACE_MEDIUM)
-        ..ui.Style.plain()
-    })
-    let apply_style = v.style(ui.Style {
-        bg: .Some(p.accent)
-        hover_bg: .Some(p.accent)
-        pressed_bg: .Some(p.accent)
-        color: .Some(p.accent_ink)
-        radius: 5.0
-        pad: ui.Insets.xy(7.0, 3.0)
-        font: font(12.0, ui.FACE_BOLD)
-        ..ui.Style.plain()
-    })
-    let editing_this = s.editing == .Some(i)
-    v.row_at("std_row", i, ui.Box {
-        w: .Fill
-        h: .Hug
-        gap: 6.0
-        align: .Center
-        style: row_style
-    }) { mut v =>
-        v.text_box("label", s.doc.fields[i].label, ui.Sizing.Fixed(132.0), ui.Sizing.Hug, label_style)
-        if !editing_this { v.on_click(.StartEdit(i)) }
-        if editing_this {
-            v.field("edit_field", "", s.edit_buffer, ui.FieldSpec { w: .Fill, h: ui.Sizing.Fixed(26.0), style: field_style }, { move value => Msg.EditChanged(value) })
-            v.on_key(ui.KeyIn.Enter, ui.Mods {}, .CommitEdit)
-            v.button_styled("apply", "+", apply_style, .CommitEdit)
-            v.button_styled("cancel", "x", compact_style, .CancelEdit)
-        } else {
-            let value_st = if s.doc.fields[i].dirty { dirty_style } else { value_style }
-            v.text_box("value", s.doc.fields[i].value, ui.Sizing.Fill, ui.Sizing.Hug, value_st)
-            v.on_click(.StartEdit(i))
-            v.button_styled("edit", "✎", compact_style, .StartEdit(i))
-        }
-    }
-}
-
-fn draw_fuji_row(s: AppState, mut v: ui.View<Msg>, i: u64, p: Palette) {
-    let row_style = v.style(ui.Style {
-        bg: .Some(p.panel)
-        radius: 5.0
-        pad: ui.Insets.xy(6.0, 4.0)
-        ..ui.Style.plain()
-    })
-    let label_style = v.style(ui.Style {
-        font: font(11.0, ui.FACE_MEDIUM)
-        color: .Some(p.muted)
-        ..ui.Style.plain()
-    })
-    let value_style = v.style(ui.Style {
-        font: font(12.0, ui.FACE_REGULAR)
-        color: .Some(p.text)
-        ..ui.Style.plain()
-    })
-    v.row_at("fuji_row", i, ui.Box {
-        w: .Fill
-        h: .Hug
-        gap: 6.0
-        align: .Center
-        style: row_style
-    }) { mut v =>
-        v.text_box("label", s.doc.fuji[i].label, ui.Sizing.Fixed(150.0), ui.Sizing.Hug, label_style)
-        v.text_box("value", s.doc.fuji[i].value, ui.Sizing.Fill, ui.Sizing.Hug, value_style)
     }
 }
 
@@ -522,15 +466,15 @@ fn draw_footer(s: AppState, mut v: ui.View<Msg>, p: Palette) {
         ..ui.Style.plain()
     })
     let secondary_style = v.style(ui.Style {
-        bg: .Some(p.surface)
-        hover_bg: .Some(p.surface_hover)
-        pressed_bg: .Some(p.border)
+        bg: .Some(if s.confirm_overwrite { p.danger } else { p.surface })
+        hover_bg: .Some(if s.confirm_overwrite { p.danger } else { p.surface_hover })
+        pressed_bg: .Some(if s.confirm_overwrite { p.danger } else { p.border })
         border_w: 1.0
-        border: .Some(p.border)
-        color: .Some(if s.dirty { p.text } else { p.muted })
+        border: .Some(if s.confirm_overwrite { p.danger } else { p.border })
+        color: .Some(if s.confirm_overwrite { p.text } else if s.dirty { p.text } else { p.muted })
         radius: 6.0
         pad: ui.Insets.xy(12.0, 6.0)
-        font: font(12.0, ui.FACE_MEDIUM)
+        font: font(12.0, if s.confirm_overwrite { ui.FACE_SEMIBOLD } else { ui.FACE_MEDIUM })
         ..ui.Style.plain()
     })
     let status_style = v.style(ui.Style {
@@ -538,152 +482,13 @@ fn draw_footer(s: AppState, mut v: ui.View<Msg>, p: Palette) {
         color: .Some(if s.status_is_error { p.danger } else { p.muted })
         ..ui.Style.plain()
     })
+    let overwrite_label = if s.confirm_overwrite { "Confirm Overwrite?" } else { "Overwrite Original" }
     v.col("footer", ui.Box { w: .Fill, h: .Hug, gap: 6.0 }) { mut v =>
         v.spacer("footer_top_gap", ui.Sizing.Fill, ui.Sizing.Fixed(6.0))
         v.button_styled("save_copy", "Save Copy", primary_style, .SaveRequested(.Copy))
-        v.button_styled("overwrite", "Overwrite Original", secondary_style, .SaveRequested(.Overwrite))
+        v.button_styled("overwrite", overwrite_label, secondary_style, .SaveRequested(.Overwrite))
         if !s.status.is_empty() {
             v.text("status", s.status, status_style)
         }
     }
-}
-
-/// Low-level window loop (used instead of ui.app.run so decoded pixels can be
-/// uploaded directly through the same `ui.Window` handle).
-pub fn run_gui(mut state: AppState) -> u8 needs { ui.WindowHost, std.sys.Fs, std.sys.Process, std.sys.Env } {
-    let sh = ui.Window.open(1280.0, 800.0, APP_TITLE, ui.tokens.Theme.Dark, ui.SurfaceMode.Standard {})
-    if !sh.is_open() { return 2u8 }
-    defer sh.close()
-    match decode_logo() {
-        .Some(img) => {
-            state.logo_id = sh.upload_image(img.pixels.view_of(), img.w.to_u64(), img.h.to_u64())
-        }
-        .None => {}
-    }
-    let w = ui.Scene.new<Msg>(1280.0, 800.0)
-    let empty_ev = ui.engine.HostEvent { kind: 0u32, mods: 0u32, a: 0i32, b: 0i32, t_ns: 0u64 }
-    let events = std.buf.filled<ui.engine.HostEvent>(32u64, empty_ev)
-    let text = ui.OutlineText {}
-    let picker: Option<std.sys.IoChild> = Option<std.sys.IoChild>.None
-    while sh.is_open() {
-        if state.pending_browse {
-            state.pending_browse = false
-            if picker.is_none() {
-                match start_pick_jpeg_file(state.path_input) {
-                    .Started(child) => {
-                        let prev = std.mem.replace<Option<std.sys.IoChild>>(mut picker, Option<std.sys.IoChild>.Some(move child))
-                        match move prev {
-                            .Some(old) => old.abort()
-                            .None => {}
-                        }
-                    }
-                    .Failed(message) => {
-                        state.status = message
-                        state.status_is_error = true
-                    }
-                }
-                w.invalidate()
-            }
-        }
-        if picker.is_some() {
-            let current = std.mem.replace<Option<std.sys.IoChild>>(mut picker, Option<std.sys.IoChild>.None)
-            match move current {
-                .Some(child) => {
-                    let polled = try { child.try_wait()? } catch {
-                        std.sys.IoError { .. } => .Some(std.sys.Exit.Unknown)
-                    }
-                    if polled is .Some(_) {
-                        match finish_picker(move child) {
-                            .Picked(path) => {
-                                state.path_input = path.clone()
-                                state.pending_open = .Some(path)
-                            }
-                            .Cancelled => {
-                                state.status = "Open cancelled."
-                                state.status_is_error = false
-                            }
-                            .Failed(message) => {
-                                state.status = message
-                                state.status_is_error = true
-                            }
-                        }
-                        w.invalidate()
-                    } else {
-                        let prev = std.mem.replace<Option<std.sys.IoChild>>(mut picker, Option<std.sys.IoChild>.Some(move child))
-                        match move prev {
-                            .Some(old) => old.abort()
-                            .None => {}
-                        }
-                    }
-                }
-                .None => {}
-            }
-        }
-        let open_req = std.mem.replace<Option<str>>(mut state.pending_open, Option<str>.None)
-        if open_req is .Some(path) {
-            match load_file_safe(path) {
-                .Loaded(loaded) => apply_loaded(mut state, move loaded)
-                .Failed(message) => {
-                    state.status = message
-                    state.status_is_error = true
-                }
-            }
-            w.invalidate()
-        }
-        let up_req = std.mem.replace<Option<ImageUpload>>(mut state.pending_upload, Option<ImageUpload>.None)
-        if up_req is .Some(up) {
-            if state.image_id.is_none() {
-                state.image_id = sh.upload_image(up.rgba.view_of(), up.w, up.h)
-            } else {
-                state.image_id = sh.replace_image(state.image_id, up.rgba.view_of(), up.w, up.h)
-            }
-            w.invalidate()
-        }
-        let save_req = std.mem.replace<Option<SaveMode>>(mut state.pending_save, Option<SaveMode>.None)
-        if save_req is .Some(mode) {
-            match perform_save(state.doc, mode) {
-                .Saved(path) => {
-                    state.dirty = false
-                    state.doc.dirty = false
-                    let k: u64 = 0u64
-                    while k < state.doc.fields.len() {
-                        state.doc.fields[k].dirty = false
-                        k += 1u64
-                    }
-                    state.status = "Saved ${base_name(path)}."
-                    state.status_is_error = false
-                }
-                .Failed(message) => {
-                    state.status = message
-                    state.status_is_error = true
-                }
-            }
-            w.invalidate()
-        }
-        let kind = w.step_host_with(state, mut sh, draw)
-        let active = w.wants_frame()
-        if !(kind is .Idle) || sh.has_pending_submit() || active {
-            let _ = sh.present(mut w, kind, active)
-        }
-        let slice: [ui.engine.HostEvent] = std.buf.slice_mut<ui.engine.HostEvent>(mut events, 0u64, 32u64)
-        let n = sh.poll_window(16u64, mut slice, mut w, text)
-        let i: u64 = 0
-        while i < n {
-            let ev = events[i]
-            if !sh.route_event_with(ev, mut w, mut state, draw, on_msg) {
-                match move picker {
-                    .Some(child) => child.abort()
-                    .None => {}
-                }
-                return 0u8
-            }
-            i += 1u64
-        }
-        if n > 0u64 { w.invalidate() }
-    }
-    match move picker {
-        .Some(child) => child.abort()
-        .None => {}
-    }
-    0u8
 }

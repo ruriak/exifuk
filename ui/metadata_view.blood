@@ -1,0 +1,166 @@
+namespace exifuk
+
+// Scrollable EXIF metadata list: editable standard EXIF rows and read-only
+// Fujifilm X recipe rows with a Copy Recipe action.
+
+pub fn edit_field_id(index: u64) -> ui.Id {
+    ui.key("root")
+        .child("main")
+        .child("side_pane")
+        .child("meta")
+        .child("std_row")
+        .index(index)
+        .child("edit_field")
+}
+
+pub fn draw_metadata_list(s: AppState, mut v: ui.View<Msg>, p: Palette) {
+    let section_style = v.style(ui.Style {
+        font: font(10.5, ui.FACE_SEMIBOLD)
+        color: .Some(p.accent)
+        ..ui.Style.plain()
+    })
+    let muted_style = v.style(ui.Style {
+        font: font(12.0, ui.FACE_REGULAR)
+        color: .Some(p.muted)
+        ..ui.Style.plain()
+    })
+    let copy_style = v.style(ui.Style {
+        bg: .Some(p.surface)
+        hover_bg: .Some(p.surface_hover)
+        pressed_bg: .Some(p.border)
+        color: .Some(p.text)
+        radius: 5.0
+        pad: ui.Insets.xy(8.0, 3.0)
+        font: font(10.5, ui.FACE_MEDIUM)
+        ..ui.Style.plain()
+    })
+    v.scroll("meta", ui.Box { w: .Fill, h: .Fill, gap: 2.0 }, |mut v| {
+        if !document_has_exif(s.doc) {
+            v.text("no_exif", "No EXIF metadata found in this file.", muted_style)
+        } else {
+            if s.doc.fields.len() > 0u64 {
+                v.text("std_head", "STANDARD EXIF", section_style)
+                for i in 0u64..s.doc.fields.len() {
+                    draw_field_row(s, mut v, i, p)
+                }
+                v.spacer("std_section_gap", ui.Sizing.Fill, ui.Sizing.Fixed(12.0))
+            }
+            if s.doc.fuji.len() > 0u64 {
+                v.row("fuji_head_row", ui.Box { w: .Fill, h: .Hug, gap: 8.0, align: .Center }) { mut v =>
+                    v.text_box("fuji_head", "FUJIFILM X RECIPE", ui.Sizing.Fill, ui.Sizing.Hug, section_style)
+                    v.button_styled("copy_recipe", "Copy Recipe", copy_style, .CopyRecipe)
+                }
+                for i in 0u64..s.doc.fuji.len() {
+                    draw_fuji_row(s, mut v, i, p)
+                }
+                v.spacer("fuji_section_gap", ui.Sizing.Fill, ui.Sizing.Fixed(12.0))
+            }
+            v.spacer("meta_end_gap", ui.Sizing.Fill, ui.Sizing.Fixed(8.0))
+        }
+    })
+}
+
+fn draw_field_row(s: AppState, mut v: ui.View<Msg>, i: u64, p: Palette) {
+    let row_style = v.style(ui.Style {
+        bg: .Some(p.panel)
+        hover_bg: .Some(p.surface)
+        radius: 5.0
+        pad: ui.Insets.xy(6.0, 4.0)
+        ..ui.Style.plain()
+    })
+    let label_style = v.style(ui.Style {
+        font: font(11.0, ui.FACE_MEDIUM)
+        color: .Some(p.muted)
+        ..ui.Style.plain()
+    })
+    let value_style = v.style(ui.Style {
+        font: font(12.0, ui.FACE_REGULAR)
+        color: .Some(p.text)
+        ..ui.Style.plain()
+    })
+    let dirty_style = v.style(ui.Style {
+        font: font(12.0, ui.FACE_SEMIBOLD)
+        color: .Some(p.accent)
+        ..ui.Style.plain()
+    })
+    let field_style = v.style(ui.Style {
+        bg: .Some(p.surface)
+        color: .Some(p.text)
+        radius: 5.0
+        pad: ui.Insets.xy(8.0, 4.0)
+        font: font(12.0, ui.FACE_REGULAR)
+        ..ui.Style.plain()
+    })
+    let compact_style = v.style(ui.Style {
+        bg: .Some(p.surface)
+        hover_bg: .Some(p.surface_hover)
+        pressed_bg: .Some(p.border)
+        color: .Some(p.text)
+        radius: 5.0
+        pad: ui.Insets.xy(7.0, 3.0)
+        font: font(11.0, ui.FACE_MEDIUM)
+        ..ui.Style.plain()
+    })
+    let apply_style = v.style(ui.Style {
+        bg: .Some(p.accent)
+        hover_bg: .Some(p.accent)
+        pressed_bg: .Some(p.accent)
+        color: .Some(p.accent_ink)
+        radius: 5.0
+        pad: ui.Insets.xy(7.0, 3.0)
+        font: font(12.0, ui.FACE_BOLD)
+        ..ui.Style.plain()
+    })
+    let editing_this = s.editing == .Some(i)
+    v.row_at("std_row", i, ui.Box {
+        w: .Fill
+        h: .Hug
+        gap: 6.0
+        align: .Center
+        style: row_style
+    }) { mut v =>
+        v.text_box("label", s.doc.fields[i].label, ui.Sizing.Fixed(132.0), ui.Sizing.Hug, label_style)
+        if !editing_this { v.on_click(.StartEdit(i)) }
+        if editing_this {
+            v.field("edit_field", "", s.edit_buffer, ui.FieldSpec { w: .Fill, h: ui.Sizing.Fixed(26.0), style: field_style }, { move value => Msg.EditChanged(value) })
+            v.on_key(ui.KeyIn.Enter, ui.Mods {}, .CommitEdit)
+            v.on_key(ui.KeyIn.Escape, ui.Mods {}, .CancelEdit)
+            v.button_styled("apply", "+", apply_style, .CommitEdit)
+            v.button_styled("cancel", "x", compact_style, .CancelEdit)
+        } else {
+            let value_st = if s.doc.fields[i].dirty { dirty_style } else { value_style }
+            v.text_box("value", s.doc.fields[i].value, ui.Sizing.Fill, ui.Sizing.Hug, value_st)
+            v.on_click(.StartEdit(i))
+            v.button_styled("edit", "Edit", compact_style, .StartEdit(i))
+        }
+    }
+}
+
+fn draw_fuji_row(s: AppState, mut v: ui.View<Msg>, i: u64, p: Palette) {
+    let row_style = v.style(ui.Style {
+        bg: .Some(p.panel)
+        radius: 5.0
+        pad: ui.Insets.xy(6.0, 4.0)
+        ..ui.Style.plain()
+    })
+    let label_style = v.style(ui.Style {
+        font: font(11.0, ui.FACE_MEDIUM)
+        color: .Some(p.muted)
+        ..ui.Style.plain()
+    })
+    let value_style = v.style(ui.Style {
+        font: font(12.0, ui.FACE_REGULAR)
+        color: .Some(p.text)
+        ..ui.Style.plain()
+    })
+    v.row_at("fuji_row", i, ui.Box {
+        w: .Fill
+        h: .Hug
+        gap: 6.0
+        align: .Center
+        style: row_style
+    }) { mut v =>
+        v.text_box("label", s.doc.fuji[i].label, ui.Sizing.Fixed(150.0), ui.Sizing.Hug, label_style)
+        v.text_box("value", s.doc.fuji[i].value, ui.Sizing.Fill, ui.Sizing.Hug, value_style)
+    }
+}

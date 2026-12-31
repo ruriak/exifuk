@@ -9,13 +9,6 @@ pub struct FujiField {
     pub value: str
 }
 
-@derive(Copy, Eq, Show)
-pub struct FujiEntry {
-    pub tag: u16
-    pub type_code: u16
-    pub count: u32
-}
-
 priv struct FujiRaw {
     pub tag: u16
     pub bytes: Vec<u8>
@@ -100,6 +93,14 @@ pub fn fuji_u32(entries: Vec<FujiRaw>, tag: u16) -> Option<u32> {
 pub fn fuji_i32(entries: Vec<FujiRaw>, tag: u16) -> Option<i32> {
     let bytes = fuji_raw(entries, tag) ?? return .None
     fuji_le_i32(bytes.view_of(), 0)
+}
+
+pub fn fuji_i32_pair(entries: Vec<FujiRaw>, tag: u16) -> Option<(i32, i32)> {
+    let bytes = fuji_raw(entries, tag) ?? return .None
+    if bytes.len() < 8 { return .None }
+    let a = fuji_le_i32(bytes.view_of(), 0) ?? return .None
+    let b = fuji_le_i32(bytes.view_of(), 4) ?? return .None
+    .Some((a, b))
 }
 
 pub fn fuji_ascii(entries: Vec<FujiRaw>, tag: u16) -> Option<str> {
@@ -315,86 +316,105 @@ fn fmt_shutter_type(v: u16) -> str {
     }
 }
 
+fn fmt_noise_reduction(v: u16) -> str {
+    match v {
+        0x000 => "0 (Normal)"
+        0x100 => "+2 (Strong)"
+        0x180 => "+1 (Medium Strong)"
+        0x1C0 => "+3 (Very Strong)"
+        0x1E0 => "+4 (Strongest)"
+        0x200 => "-2 (Weak)"
+        0x280 => "-1 (Medium Weak)"
+        0x2C0 => "-3 (Very Weak)"
+        0x2E0 => "-4 (Weakest)"
+        _ => hex_u32(v.to_u32())
+    }
+}
+
+fn fmt_clarity(v: i32) -> str {
+    let steps = v / 1000
+    if steps == 0 { return "0 (Normal)" }
+    if steps > 0 { "+${steps}" } else { "${steps}" }
+}
+
+fn fmt_dr_priority(v: u16) -> str {
+    match v {
+        0 => "Off"
+        1 => "Auto"
+        2 => "Weak"
+        3 => "Strong"
+        _ => hex_u32(v.to_u32())
+    }
+}
+
+fn fmt_wb_shift(r: i32, b: i32) -> str {
+    let rs = if r > 0 { "+${r}" } else { "${r}" }
+    let bs = if b > 0 { "+${b}" } else { "${b}" }
+    "Red ${rs}, Blue ${bs}"
+}
+
+fn push_fuji_u16(mut fields: Vec<FujiField>, entries: Vec<FujiRaw>, tag: u16, name: str, label: str, fmt: |u16| -> str) {
+    if fuji_u16(entries, tag) is .Some(v) {
+        fields.push(FujiField { name: name.clone(), label: label.clone(), value: fmt(v) })
+    }
+}
+
+fn push_fuji_i32(mut fields: Vec<FujiField>, entries: Vec<FujiRaw>, tag: u16, name: str, label: str, fmt: |i32| -> str) {
+    if fuji_i32(entries, tag) is .Some(v) {
+        fields.push(FujiField { name: name.clone(), label: label.clone(), value: fmt(v) })
+    }
+}
+
 /// Decodes the displayed Fujifilm recipe fields present in a MakerNote blob.
 pub fn fuji_fields(maker: [u8]) -> Vec<FujiField> {
     let entries = fuji_parse(maker) ?? return []
     let fields: Vec<FujiField> = []
-    let film = fuji_u16(entries, 0x1401u16)
-    if film is .Some(v) {
-        fields.push(FujiField { name: "FilmMode", label: "Film Simulation", value: fmt_film_mode(v) })
-    }
-    let dr = fuji_u16(entries, 0x1400u16)
-    if dr is .Some(v) {
-        fields.push(FujiField { name: "DynamicRange", label: "Dynamic Range", value: fmt_dynamic_range(v) })
-    }
-    let drs = fuji_u16(entries, 0x1402u16)
-    if drs is .Some(v) {
-        fields.push(FujiField { name: "DynamicRangeSetting", label: "DR Setting", value: fmt_dr_setting(v) })
-    }
-    let ddr = fuji_u16(entries, 0x1403u16)
-    if ddr is .Some(v) {
+    push_fuji_u16(mut fields, entries, 0x1401u16, "FilmMode", "Film Simulation", fmt_film_mode)
+    push_fuji_u16(mut fields, entries, 0x1400u16, "DynamicRange", "Dynamic Range", fmt_dynamic_range)
+    push_fuji_u16(mut fields, entries, 0x1402u16, "DynamicRangeSetting", "DR Setting", fmt_dr_setting)
+    if fuji_u16(entries, 0x1403u16) is .Some(v) {
         fields.push(FujiField { name: "DevelopmentDynamicRange", label: "Development DR", value: "${v}%" })
     }
-    let grain = fuji_i32(entries, 0x1047u16)
-    if grain is .Some(v) {
-        fields.push(FujiField { name: "GrainEffectRoughness", label: "Grain Effect", value: fmt_grain(v) })
+    push_fuji_u16(mut fields, entries, 0x1443u16, "DRangePriority", "DR Priority", fmt_dr_priority)
+    push_fuji_i32(mut fields, entries, 0x1047u16, "GrainEffectRoughness", "Grain Effect", fmt_grain)
+    push_fuji_u16(mut fields, entries, 0x104Cu16, "GrainEffectSize", "Grain Size", fmt_grain_size)
+    push_fuji_i32(mut fields, entries, 0x1048u16, "ColorChromeEffect", "Color Chrome Effect", fmt_chrome)
+    push_fuji_i32(mut fields, entries, 0x104Eu16, "ColorChromeFXBlue", "Color Chrome FX Blue", fmt_chrome)
+    push_fuji_i32(mut fields, entries, 0x1041u16, "HighlightTone", "Highlight Tone", format_tone)
+    push_fuji_i32(mut fields, entries, 0x1040u16, "ShadowTone", "Shadow Tone", format_tone)
+    push_fuji_u16(mut fields, entries, 0x1002u16, "WhiteBalance", "White Balance", fmt_white_balance)
+    if fuji_i32_pair(entries, 0x100Au16) is .Some(pair) {
+        fields.push(FujiField { name: "WhiteBalanceFineTune", label: "WB Shift", value: fmt_wb_shift(pair.0 / 20, pair.1 / 20) })
     }
-    let gsize = fuji_u16(entries, 0x104Cu16)
-    if gsize is .Some(v) {
-        fields.push(FujiField { name: "GrainEffectSize", label: "Grain Size", value: fmt_grain_size(v) })
-    }
-    let chrome = fuji_i32(entries, 0x1048u16)
-    if chrome is .Some(v) {
-        fields.push(FujiField { name: "ColorChromeEffect", label: "Color Chrome Effect", value: fmt_chrome(v) })
-    }
-    let fxblue = fuji_i32(entries, 0x104Eu16)
-    if fxblue is .Some(v) {
-        fields.push(FujiField { name: "ColorChromeFXBlue", label: "Color Chrome FX Blue", value: fmt_chrome(v) })
-    }
-    let highlight = fuji_i32(entries, 0x1041u16)
-    if highlight is .Some(v) {
-        fields.push(FujiField { name: "HighlightTone", label: "Highlight Tone", value: format_tone(v) })
-    }
-    let shadow = fuji_i32(entries, 0x1040u16)
-    if shadow is .Some(v) {
-        fields.push(FujiField { name: "ShadowTone", label: "Shadow Tone", value: format_tone(v) })
-    }
-    let wb = fuji_u16(entries, 0x1002u16)
-    if wb is .Some(v) {
-        fields.push(FujiField { name: "WhiteBalance", label: "White Balance", value: fmt_white_balance(v) })
-    }
-    let sharp = fuji_u16(entries, 0x1001u16)
-    if sharp is .Some(v) {
-        fields.push(FujiField { name: "Sharpness", label: "Sharpness", value: fmt_sharpness(v) })
-    }
-    let sat = fuji_u16(entries, 0x1003u16)
-    if sat is .Some(v) {
-        fields.push(FujiField { name: "Saturation", label: "Color (Saturation)", value: fmt_saturation(v) })
-    }
-    let contrast = fuji_u16(entries, 0x1004u16)
-    if contrast is .Some(v) {
-        fields.push(FujiField { name: "Contrast", label: "Contrast", value: fmt_contrast(v) })
-    }
-    let focus = fuji_u16(entries, 0x1021u16)
-    if focus is .Some(v) {
-        fields.push(FujiField { name: "FocusMode", label: "Focus Mode", value: fmt_focus_mode(v) })
-    }
-    let af = fuji_u16(entries, 0x1022u16)
-    if af is .Some(v) {
-        fields.push(FujiField { name: "AFMode", label: "AF Mode", value: fmt_af_mode(v) })
-    }
-    let shutter = fuji_u16(entries, 0x1050u16)
-    if shutter is .Some(v) {
-        fields.push(FujiField { name: "ShutterType", label: "Shutter Type", value: fmt_shutter_type(v) })
-    }
-    let lmo = fuji_u32(entries, 0x1045u16)
-    if lmo is .Some(v) {
+    push_fuji_u16(mut fields, entries, 0x1001u16, "Sharpness", "Sharpness", fmt_sharpness)
+    push_fuji_u16(mut fields, entries, 0x1003u16, "Saturation", "Color (Saturation)", fmt_saturation)
+    push_fuji_u16(mut fields, entries, 0x1004u16, "Contrast", "Contrast", fmt_contrast)
+    push_fuji_u16(mut fields, entries, 0x100Eu16, "NoiseReduction", "High ISO NR", fmt_noise_reduction)
+    push_fuji_i32(mut fields, entries, 0x100Fu16, "Clarity", "Clarity", fmt_clarity)
+    push_fuji_u16(mut fields, entries, 0x1021u16, "FocusMode", "Focus Mode", fmt_focus_mode)
+    push_fuji_u16(mut fields, entries, 0x1022u16, "AFMode", "AF Mode", fmt_af_mode)
+    push_fuji_u16(mut fields, entries, 0x1050u16, "ShutterType", "Shutter Type", fmt_shutter_type)
+    if fuji_u32(entries, 0x1045u16) is .Some(v) {
         let label = if v == 0 { "Off" } else if v == 1 { "On" } else { "Unknown" }
         fields.push(FujiField { name: "LensModulationOptimizer", label: "Lens Modulation Optimizer", value: label })
     }
-    let quality = fuji_ascii(entries, 0x1000u16)
-    if quality is .Some(v) {
+    if fuji_u16(entries, 0x1438u16) is .Some(v) {
+        fields.push(FujiField { name: "ImageCount", label: "Shutter Count", value: "${v}" })
+    }
+    if fuji_ascii(entries, 0x1000u16) is .Some(v) {
         fields.push(FujiField { name: "Quality", label: "Quality", value: v })
     }
+    if fuji_ascii(entries, 0x0010u16) is .Some(v) {
+        fields.push(FujiField { name: "InternalSerialNumber", label: "Serial Number", value: v })
+    }
     fields
+}
+
+/// Formats the decoded Fujifilm recipe as a plain-text block ready for the clipboard.
+pub fn format_fuji_recipe(fields: Vec<FujiField>) -> str {
+    let out = "Fujifilm X Recipe\n"
+    for f in fields {
+        out.push("${f.label}: ${f.value}\n")
+    }
+    out
 }

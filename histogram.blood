@@ -66,7 +66,7 @@ pub fn histogram_of(pixels: [u8], width: u32, height: u32) -> Histogram {
 }
 
 /// Downsamples 256 bins into `buckets` groups by taking the maximum of each group.
-priv fn histogram_buckets(bins: [u32], buckets: u64) -> Vec<u32> {
+pub fn histogram_buckets(bins: [u32], buckets: u64) -> Vec<u32> {
     let out: Vec<u32> = Vec.filled(buckets, 0u32)
     let stride = 256u64 / buckets
     let b: u64 = 0
