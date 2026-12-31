@@ -468,6 +468,7 @@ fn draw_field_row(s: AppState, mut v: ui.View<Msg>, i: u64, p: Palette) {
         if !editing_this { v.on_click(.StartEdit(i)) }
         if editing_this {
             v.field("edit_field", "", s.edit_buffer, ui.FieldSpec { w: .Fill, h: ui.Sizing.Fixed(26.0), style: field_style }, { move value => Msg.EditChanged(value) })
+            v.on_key(ui.KeyIn.Enter, ui.Mods {}, .CommitEdit)
             v.button_styled("apply", "+", apply_style, .CommitEdit)
             v.button_styled("cancel", "x", compact_style, .CancelEdit)
         } else {

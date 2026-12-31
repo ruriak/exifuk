@@ -187,3 +187,28 @@ test "metadata sections and save buttons have breathing-room spacers" {
         }
     }
 }
+
+test "pressing Enter in an edit field commits the EXIF change" {
+    provide { std.sys.SystemFs, std.sys.SystemEnv } {
+        let loaded = load_image_file("tests/fixtures/fuji_sample.jpg")?
+        let s = initial_state()
+        apply_loaded(mut s, move loaded)
+        let original_value = s.doc.fields[0].value.clone()
+        let w = ui.Scene.open<Msg>(512u64, 1280.0, 800.0)
+        let sh = ui.FakeShell {}
+        let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
+        let meta = ui.key("root").child("main").child("side_pane").child("meta")
+        let row0 = meta.child("std_row").index(0u64)
+        w.input_with(mut s, ui.Input.Activate { id: row0.child("value") }, draw, on_msg)
+        assert s.editing is .Some(0u64)
+        let _ = on_msg(mut s, Msg.EditChanged("Fujifilm GFX"), ui.Cmds.new<Msg>())
+        let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
+        let edit_id = row0.child("edit_field")
+        w.input_with(mut s, ui.Input.Focus { id: edit_id }, draw, on_msg)
+        w.input_with(mut s, ui.Input.Key { key: ui.KeyIn.Enter }, draw, on_msg)
+        assert s.editing is .None
+        assert s.dirty
+        assert s.doc.fields[0].value == "Fujifilm GFX"
+        assert s.doc.fields[0].value != original_value
+    }
+}

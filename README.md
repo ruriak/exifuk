@@ -92,7 +92,8 @@ standard EXIF plus a Fujifilm MakerNote, generated for the test suite.
 2. The left pane shows the image; the right strip shows the **HISTOGRAM** (switch
    between **RGB** overlays and **Luma**) and the metadata list.
 3. Expand the scrollable list:
-   - **STANDARD EXIF**: click the field label/value text or its pencil button to edit.
+   - **STANDARD EXIF**: click the field label/value text or its pencil button to edit;
+     press **Enter** (or the `+` button) to apply the change, or `x` to cancel.
      Editing accepts the shown value or a forgiving form:
      - text fields: plain text;
      - ISO / EXIF width / height: integer;
