@@ -363,6 +363,7 @@ fn format_field_value(doc: TiffImage, entry: TagRef, fmt: FieldFormat) -> Option
 fn gps_rational_at(doc: TiffImage, bytes: [u8], at: u64) -> Option<Rational> {
     let num = tiff_read_u32(bytes, at, doc.endian) ?? return .None
     let den = tiff_read_u32(bytes, at + 4u64, doc.endian) ?? return .None
+    if den == 0u32 { return .None }
     .Some(Rational { num: num.to_i64(), den: den.to_i64() })
 }
 
@@ -400,6 +401,7 @@ fn parse_gps_fields(doc: TiffImage) -> Vec<GpsField> {
     }
     if tiff_find(doc, doc.gps_off, 0x0006u16, .Gps) is .Some(alt_entry) {
         if tiff_scalar_rational(doc, alt_entry) is .Some(r) {
+            if r.den == 0i64 { return out }
             let alt = format_decimal(r.num, r.den, 1u32, true)
             let below = match tiff_find(doc, doc.gps_off, 0x0005u16, .Gps) {
                 .Some(re) => (tiff_scalar_u32(doc, re) ?? 0u32) == 1u32

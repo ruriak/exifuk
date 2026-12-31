@@ -351,3 +351,14 @@ test "extended camera MakerNote tags decode focus pixel and stabilization" {
     assert focus_pixel == "3121, 1427"
     assert stabil == "None"
 }
+
+test "GPS zero-denominator rationals are rejected (empty phone GPS IFD)" {
+    let doc = TiffImage {
+        endian: Endian.Little
+        data: [0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8]
+        ifd0_off: 0u64
+        exif_off: 0u64
+        gps_off: 0u64
+    }
+    assert gps_rational_at(doc, doc.data.view_of(), 0u64) is .None
+}
