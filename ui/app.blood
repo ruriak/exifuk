@@ -391,7 +391,7 @@ fn draw_side_pane(s: AppState, mut v: ui.View<Msg>, p: Palette, vp: ui.Size) {
     let side_w = if side_w_raw < 360.0 { 360.0 } else { side_w_raw }
     let panel_style = v.style(ui.Style {
         bg: .Some(p.panel)
-        pad: ui.Insets.all(14.0)
+        pad: ui.Insets.xy(28.0, 14.0)
         ..ui.Style.plain()
     })
     let heading_style = v.style(ui.Style {
@@ -425,7 +425,7 @@ fn draw_side_pane(s: AppState, mut v: ui.View<Msg>, p: Palette, vp: ui.Size) {
         radius: 8.0
         ..ui.Style.plain()
     })
-    let canvas_w_raw = side_w - 28.0
+    let canvas_w_raw = side_w - 56.0
     let canvas_w = if canvas_w_raw < 120.0 { 120.0 } else { canvas_w_raw }
     v.col("side_pane", ui.Box {
         w: .Fixed(side_w)

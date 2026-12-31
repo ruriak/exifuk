@@ -18,6 +18,7 @@ pub struct Palette {
     pub hist_b: ui.Color
     pub hist_luma: ui.Color
     pub grid: ui.Color
+    pub divider: ui.Color
 }
 
 pub fn palette() -> Palette {
@@ -37,6 +38,7 @@ pub fn palette() -> Palette {
         hist_b: ui.Color.srgb(96u8, 150u8, 255u8, 0.92)
         hist_luma: ui.Color.srgb(240u8, 240u8, 240u8, 0.85)
         grid: ui.Color.srgb(70u8, 76u8, 88u8, 0.55)
+        divider: ui.Color.srgb(190u8, 196u8, 206u8, 0.38)
     }
 }
 

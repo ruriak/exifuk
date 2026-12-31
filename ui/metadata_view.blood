@@ -34,7 +34,12 @@ pub fn draw_metadata_list(s: AppState, mut v: ui.View<Msg>, p: Palette) {
         font: font(10.5, ui.FACE_MEDIUM)
         ..ui.Style.plain()
     })
+    let divider_style = v.style(ui.Style {
+        bg: .Some(p.divider)
+        ..ui.Style.plain()
+    })
     v.scroll("meta", ui.Box { w: .Fill, h: .Fill, gap: 2.0 }, |mut v| {
+        v.spacer("meta_top_gap", ui.Sizing.Fill, ui.Sizing.Fixed(12.0))
         if !document_has_exif(s.doc) {
             v.text("no_exif", "No EXIF metadata found in this file.", muted_style)
         } else {
@@ -42,6 +47,9 @@ pub fn draw_metadata_list(s: AppState, mut v: ui.View<Msg>, p: Palette) {
                 v.text("std_head", "STANDARD EXIF", section_style)
                 for i in 0u64..s.doc.fields.len() {
                     draw_field_row(s, mut v, i, p)
+                    if i + 1u64 < s.doc.fields.len() {
+                        v.rect("std_divider_${i}", ui.Box { w: .Fill, h: .Fixed(1.0), style: divider_style })
+                    }
                 }
                 v.spacer("std_section_gap", ui.Sizing.Fill, ui.Sizing.Fixed(12.0))
             }
