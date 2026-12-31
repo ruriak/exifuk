@@ -224,14 +224,22 @@ test "pressing Enter in an edit field commits the EXIF change" {
         let loaded = load_image_file("tests/fixtures/fuji_sample.jpg")?
         let s = initial_state()
         apply_loaded(mut s, move loaded)
-        let original_value = s.doc.fields[0].value.clone()
+        let make_idx: u64 = 0u64
+        for i in 0u64..s.doc.fields.len() {
+            if s.doc.fields[i].name == "Make" { make_idx = i }
+        }
+        let original_value = s.doc.fields[make_idx].value.clone()
         let w = ui.Scene.open<Msg>(512u64, 1280.0, 800.0)
         let sh = ui.FakeShell {}
         let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
         let meta = ui.key("root").child("main").child("side_pane").child("meta")
-        let row0 = meta.child("std_row").index(0u64)
+        let row0 = meta.child("std_row").index(make_idx)
         w.input_with(mut s, ui.Input.Activate { id: row0.child("value") }, draw, on_msg)
-        assert s.editing is .Some(0u64)
+        if s.editing is .Some(idx) {
+            assert idx == make_idx
+        } else {
+            assert false
+        }
         let _ = on_msg(mut s, Msg.EditChanged("Fujifilm GFX"), ui.Cmds.new<Msg>())
         let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
         let edit_id = row0.child("edit_field")
@@ -239,8 +247,8 @@ test "pressing Enter in an edit field commits the EXIF change" {
         w.input_with(mut s, ui.Input.Key { key: ui.KeyIn.Enter }, draw, on_msg)
         assert s.editing is .None
         assert s.dirty
-        assert s.doc.fields[0].value == "Fujifilm GFX"
-        assert s.doc.fields[0].value != original_value
+        assert s.doc.fields[make_idx].value == "Fujifilm GFX"
+        assert s.doc.fields[make_idx].value != original_value
     }
 }
 
@@ -321,4 +329,46 @@ test "tiff_parse rejects invalid endian header and Flash accepts all labels" {
         | ExifError.BadInput | ExifError.BadTag | ExifError.UnsupportedType | ExifError.TooLarge => false
     }
     assert !parsed
+}
+
+test "exposure summary line and dimension formatting" {
+    provide { std.sys.SystemFs, std.sys.SystemEnv } {
+        let loaded = load_image_file("tests/fixtures/fuji_sample.jpg")?
+        let s = initial_state()
+        apply_loaded(mut s, move loaded)
+        let line = exposure_summary_line(s.doc)
+        assert line.contains("X-T5")
+        assert line.contains("X-T5") && line.contains("XF35mmF1.4 R")
+        assert line.contains("35 mm")
+        assert line.contains("1/250 s")
+        assert line.contains("ISO 400")
+        assert line.contains("Classic Chrome")
+        assert format_megapixels(6240u32, 4160u32) == "26.0"
+        assert format_file_mb(18_000_000u64) == "18.0 MB"
+        assert exposure_summary_line(empty_exif_document()).is_empty()
+    }
+}
+
+test "draw renders fuji dividers and unsaved badge with loaded fixture" {
+    provide { std.sys.SystemFs, std.sys.SystemEnv } {
+        let loaded = load_image_file("tests/fixtures/fuji_sample.jpg")?
+        let s = initial_state()
+        apply_loaded(mut s, move loaded)
+        let .Some(slot) = ui.ExternalSlot.new(3u32) else { assert false; return }
+        s.image_id = ui.ImageId.external(slot)
+        s.dirty = true
+        let w = ui.Scene.open<Msg>(512u64, 1280.0, 800.0)
+        let sh = ui.FakeShell {}
+        let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
+        let meta = ui.key("root").child("main").child("side_pane").child("meta")
+        let div = w.rect_of(meta.child("fuji_divider_0"))
+        if div is .Some(r) {
+            assert r.h == 1.0
+        } else {
+            assert false
+        }
+        assert w.rect_of(ui.key("root").child("main").child("side_pane").child("footer").child("dirty_badge")).is_some()
+        assert w.rect_of(ui.key("root").child("main").child("image_pane").child("summary")).is_some()
+        assert w.rect_of(ui.key("root").child("main").child("image_pane").child("info")).is_some()
+    }
 }

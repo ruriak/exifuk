@@ -128,12 +128,39 @@ pub fn hex_u32(v: u32) -> str {
     s
 }
 
-fn format_tone(v: i32) -> str {
+pub fn format_tone(v: i32) -> str {
     if v == 0 { return "0 (Normal)" }
-    let steps = v / 16
-    let mag = if steps < 0 { -steps } else { steps }
-    if steps < 0 { "+${mag} (Hard)" } else { "-${mag} (Soft)" }
+    let hard = v < 0
+    let mag_abs = if hard { -v } else { v }
+    let whole = mag_abs / 16
+    let mag = if mag_abs % 16 == 8 { "${whole}.5" } else { "${whole}" }
+    if hard { "+${mag} (Hard)" } else { "-${mag} (Soft)" }
 }
+
+fn fmt_auto_dr(v: u16) -> str { "${v}%" }
+
+fn fmt_image_generation(v: u16) -> str {
+    match v {
+        0 => "Original Image"
+        1 => "Re-developed from RAW"
+        _ => hex_u32(v.to_u32())
+    }
+}
+
+fn fmt_auto_bracketing(v: u16) -> str {
+    match v {
+        0 => "Off"
+        1 => "On"
+        2 => "No Flash & Flash"
+        _ => hex_u32(v.to_u32())
+    }
+}
+
+fn fmt_flicker_reduction(v: u16) -> str {
+    if (v & 0x0Fu16) == 1u16 { "On" } else { "Off" }
+}
+
+fn fmt_faces(v: u16) -> str { "${v}" }
 
 fn fmt_sharpness(v: u16) -> str {
     match v {
@@ -375,6 +402,7 @@ pub fn fuji_fields(maker: [u8]) -> Vec<FujiField> {
     if fuji_u16(entries, 0x1403u16) is .Some(v) {
         fields.push(FujiField { name: "DevelopmentDynamicRange", label: "Development DR", value: "${v}%" })
     }
+    push_fuji_u16(mut fields, entries, 0x140Bu16, "AutoDynamicRange", "Auto DR", fmt_auto_dr)
     push_fuji_u16(mut fields, entries, 0x1443u16, "DRangePriority", "DR Priority", fmt_dr_priority)
     push_fuji_i32(mut fields, entries, 0x1047u16, "GrainEffectRoughness", "Grain Effect", fmt_grain)
     push_fuji_u16(mut fields, entries, 0x104Cu16, "GrainEffectSize", "Grain Size", fmt_grain_size)
@@ -401,6 +429,10 @@ pub fn fuji_fields(maker: [u8]) -> Vec<FujiField> {
     if fuji_u16(entries, 0x1438u16) is .Some(v) {
         fields.push(FujiField { name: "ImageCount", label: "Shutter Count", value: "${v}" })
     }
+    push_fuji_u16(mut fields, entries, 0x1436u16, "ImageGeneration", "Image Generation", fmt_image_generation)
+    push_fuji_u16(mut fields, entries, 0x1100u16, "AutoBracketing", "Auto Bracketing", fmt_auto_bracketing)
+    push_fuji_u16(mut fields, entries, 0x1446u16, "FlickerReduction", "Flicker Reduction", fmt_flicker_reduction)
+    push_fuji_u16(mut fields, entries, 0x4100u16, "FacesDetected", "Faces Detected", fmt_faces)
     if fuji_ascii(entries, 0x1000u16) is .Some(v) {
         fields.push(FujiField { name: "Quality", label: "Quality", value: v })
     }

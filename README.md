@@ -16,7 +16,9 @@ re-encoded and stays bit-for-bit identical.
 ## Features
 
 - **60/40 dark desktop layout** built with the native Blood `ui` package.
-  - Left pane (3/5): aspect-fit image preview with filename and pixel dimensions.
+  - Left pane (3/5): aspect-fit image preview, one-line exposure summary
+    (camera, lens, focal length, aperture, shutter, ISO, film simulation) and a
+    technical caption with filename, dimensions, megapixels and file size.
   - Right pane (2/5): histogram, editable standard EXIF, read-only Fujifilm X recipe,
     and save actions.
 - **Iris + blood-drop app icon** (`assets/`): amber lens aperture dripping a small

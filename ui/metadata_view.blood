@@ -60,6 +60,9 @@ pub fn draw_metadata_list(s: AppState, mut v: ui.View<Msg>, p: Palette) {
                 }
                 for i in 0u64..s.doc.fuji.len() {
                     draw_fuji_row(s, mut v, i, p)
+                    if i + 1u64 < s.doc.fuji.len() {
+                        v.rect("fuji_divider_${i}", ui.Box { w: .Fill, h: .Fixed(1.0), style: divider_style })
+                    }
                 }
                 v.spacer("fuji_section_gap", ui.Sizing.Fill, ui.Sizing.Fixed(12.0))
             }
@@ -109,6 +112,16 @@ fn draw_field_row(s: AppState, mut v: ui.View<Msg>, i: u64, p: Palette) {
         font: font(11.0, ui.FACE_MEDIUM)
         ..ui.Style.plain()
     })
+    let edit_style = v.style(ui.Style {
+        bg: .None
+        hover_bg: .Some(p.surface_hover)
+        pressed_bg: .Some(p.border)
+        color: .Some(p.muted)
+        radius: 5.0
+        pad: ui.Insets.xy(7.0, 3.0)
+        font: font(11.0, ui.FACE_MEDIUM)
+        ..ui.Style.plain()
+    })
     let apply_style = v.style(ui.Style {
         bg: .Some(p.accent)
         hover_bg: .Some(p.accent)
@@ -139,7 +152,7 @@ fn draw_field_row(s: AppState, mut v: ui.View<Msg>, i: u64, p: Palette) {
             let value_st = if s.doc.fields[i].dirty { dirty_style } else { value_style }
             v.text_box("value", s.doc.fields[i].value, ui.Sizing.Fill, ui.Sizing.Hug, value_st)
             v.on_click(.StartEdit(i))
-            v.button_styled("edit", "Edit", compact_style, .StartEdit(i))
+            v.button_styled("edit", "Edit", edit_style, .StartEdit(i))
         }
     }
 }

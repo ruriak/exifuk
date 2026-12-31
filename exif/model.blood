@@ -11,10 +11,15 @@ pub enum FieldFormat {
     Aperture
     ExposureBias
     FocalLength
+    FocalLength35
     ExposureProgram
+    ExposureMode
     MeteringMode
     Flash
     ColorSpace
+    SceneCaptureType
+    Orientation
+    UserComment
 }
 
 pub struct FieldDef {
@@ -51,28 +56,40 @@ pub enum SaveMode { Copy, Overwrite }
 
 pub fn standard_defs() -> Vec<FieldDef> {
     [
-        FieldDef { name: "ImageDescription", label: "Description", tag: 0x010E, ifd: .Ifd0, format: .Text }
-        FieldDef { name: "Make", label: "Camera Make", tag: 0x010F, ifd: .Ifd0, format: .Text }
-        FieldDef { name: "Model", label: "Camera Model", tag: 0x0110, ifd: .Ifd0, format: .Text }
-        FieldDef { name: "Software", label: "Software", tag: 0x0131, ifd: .Ifd0, format: .Text }
-        FieldDef { name: "DateTime", label: "File Modified", tag: 0x0132, ifd: .Ifd0, format: .Text }
-        FieldDef { name: "Artist", label: "Artist", tag: 0x013B, ifd: .Ifd0, format: .Text }
-        FieldDef { name: "Copyright", label: "Copyright", tag: 0x8298, ifd: .Ifd0, format: .Text }
+        // Exposure
         FieldDef { name: "ExposureTime", label: "Shutter Speed", tag: 0x829A, ifd: .Exif, format: .ExposureTime }
         FieldDef { name: "FNumber", label: "Aperture", tag: 0x829D, ifd: .Exif, format: .Aperture }
-        FieldDef { name: "ExposureProgram", label: "Exposure Program", tag: 0x8822, ifd: .Exif, format: .ExposureProgram }
-        FieldDef { name: "ISO", label: "ISO", tag: 0x8827, ifd: .Exif, format: .Unsigned }
-        FieldDef { name: "DateTimeOriginal", label: "Date Taken", tag: 0x9003, ifd: .Exif, format: .Text }
-        FieldDef { name: "DateTimeDigitized", label: "Date Digitized", tag: 0x9004, ifd: .Exif, format: .Text }
         FieldDef { name: "ExposureBiasValue", label: "Exposure Bias", tag: 0x9204, ifd: .Exif, format: .ExposureBias }
+        FieldDef { name: "ISO", label: "ISO", tag: 0x8827, ifd: .Exif, format: .Unsigned }
+        FieldDef { name: "ExposureProgram", label: "Exposure Program", tag: 0x8822, ifd: .Exif, format: .ExposureProgram }
+        FieldDef { name: "ExposureMode", label: "Exposure Mode", tag: 0xA402, ifd: .Exif, format: .ExposureMode }
         FieldDef { name: "MeteringMode", label: "Metering", tag: 0x9207, ifd: .Exif, format: .MeteringMode }
         FieldDef { name: "Flash", label: "Flash", tag: 0x9209, ifd: .Exif, format: .Flash }
         FieldDef { name: "FocalLength", label: "Focal Length", tag: 0x920A, ifd: .Exif, format: .FocalLength }
+        FieldDef { name: "FocalLengthIn35mmFormat", label: "35mm Equivalent", tag: 0xA405, ifd: .Exif, format: .FocalLength35 }
+        FieldDef { name: "MaxApertureValue", label: "Max Aperture", tag: 0x9205, ifd: .Exif, format: .Aperture }
         FieldDef { name: "ColorSpace", label: "Color Space", tag: 0xA001, ifd: .Exif, format: .ColorSpace }
         FieldDef { name: "ExifImageWidth", label: "EXIF Width", tag: 0xA002, ifd: .Exif, format: .Unsigned }
         FieldDef { name: "ExifImageHeight", label: "EXIF Height", tag: 0xA003, ifd: .Exif, format: .Unsigned }
+        // Camera, lens and capture
+        FieldDef { name: "Make", label: "Camera Make", tag: 0x010F, ifd: .Ifd0, format: .Text }
+        FieldDef { name: "Model", label: "Camera Model", tag: 0x0110, ifd: .Ifd0, format: .Text }
         FieldDef { name: "LensMake", label: "Lens Make", tag: 0xA433, ifd: .Exif, format: .Text }
         FieldDef { name: "LensModel", label: "Lens Model", tag: 0xA434, ifd: .Exif, format: .Text }
+        FieldDef { name: "SerialNumber", label: "Body Serial", tag: 0xA431, ifd: .Exif, format: .Text }
+        FieldDef { name: "LensSerialNumber", label: "Lens Serial", tag: 0xA435, ifd: .Exif, format: .Text }
+        FieldDef { name: "Orientation", label: "Orientation", tag: 0x0112, ifd: .Ifd0, format: .Orientation }
+        FieldDef { name: "SceneCaptureType", label: "Scene Type", tag: 0xA406, ifd: .Exif, format: .SceneCaptureType }
+        FieldDef { name: "Software", label: "Software", tag: 0x0131, ifd: .Ifd0, format: .Text }
+        // Date and authorship
+        FieldDef { name: "DateTimeOriginal", label: "Date Taken", tag: 0x9003, ifd: .Exif, format: .Text }
+        FieldDef { name: "DateTimeDigitized", label: "Date Digitized", tag: 0x9004, ifd: .Exif, format: .Text }
+        FieldDef { name: "OffsetTimeOriginal", label: "Timezone Offset", tag: 0x9011, ifd: .Exif, format: .Text }
+        FieldDef { name: "DateTime", label: "File Modified", tag: 0x0132, ifd: .Ifd0, format: .Text }
+        FieldDef { name: "Artist", label: "Artist", tag: 0x013B, ifd: .Ifd0, format: .Text }
+        FieldDef { name: "Copyright", label: "Copyright", tag: 0x8298, ifd: .Ifd0, format: .Text }
+        FieldDef { name: "ImageDescription", label: "Description", tag: 0x010E, ifd: .Ifd0, format: .Text }
+        FieldDef { name: "UserComment", label: "User Comment", tag: 0x9286, ifd: .Exif, format: .UserComment }
     ]
 }
 
@@ -209,6 +226,57 @@ fn color_space_label(v: u32) -> str {
     }
 }
 
+fn exposure_mode_label(v: u32) -> str {
+    match v {
+        0 => "Auto"
+        1 => "Manual"
+        2 => "Auto Bracket"
+        _ => "${v}"
+    }
+}
+
+fn scene_capture_label(v: u32) -> str {
+    match v {
+        0 => "Standard"
+        1 => "Landscape"
+        2 => "Portrait"
+        3 => "Night"
+        _ => "${v}"
+    }
+}
+
+fn orientation_label(v: u32) -> str {
+    match v {
+        1 => "Horizontal (normal)"
+        2 => "Mirror horizontal"
+        3 => "Rotate 180"
+        4 => "Mirror vertical"
+        5 => "Mirror horizontal and rotate 270 CW"
+        6 => "Rotate 90 CW"
+        7 => "Mirror horizontal and rotate 90 CW"
+        8 => "Rotate 270 CW"
+        _ => "${v}"
+    }
+}
+
+fn user_comment_text(doc: TiffImage, entry: TagRef) -> Option<str> {
+    let bytes = tiff_read_entry_bytes(doc, entry) ?? return .None
+    let n = bytes.len()
+    let start: u64 = if n >= 8 && bytes[0] == 'A' && bytes[1] == 'S' && bytes[2] == 'C'
+        && bytes[3] == 'I' && bytes[4] == 'I' && bytes[5] == 0 && bytes[6] == 0 && bytes[7] == 0 {
+        8u64
+    } else if n >= 8 && bytes[0] == 0 && bytes[1] == 0 && bytes[2] == 0 && bytes[3] == 0
+        && bytes[4] == 0 && bytes[5] == 0 && bytes[6] == 0 && bytes[7] == 0 {
+        8u64
+    } else {
+        0u64
+    }
+    let stop = start
+    while stop < n && bytes[stop] != 0u8 { stop += 1u64 }
+    let text = std.text.from_utf8_lossy(bytes.view_of()[start..stop]).trim().clone()
+    .Some(move text)
+}
+
 fn format_field_value(doc: TiffImage, entry: TagRef, fmt: FieldFormat) -> Option<str> {
     match fmt {
         .Text => tiff_ascii(doc, entry)
@@ -248,6 +316,23 @@ fn format_field_value(doc: TiffImage, entry: TagRef, fmt: FieldFormat) -> Option
             let v = tiff_scalar_u32(doc, entry) ?? return .None
             .Some(color_space_label(v))
         }
+        .FocalLength35 => {
+            let v = tiff_scalar_u32(doc, entry) ?? return .None
+            .Some("${v} mm")
+        }
+        .ExposureMode => {
+            let v = tiff_scalar_u32(doc, entry) ?? return .None
+            .Some(exposure_mode_label(v))
+        }
+        .SceneCaptureType => {
+            let v = tiff_scalar_u32(doc, entry) ?? return .None
+            .Some(scene_capture_label(v))
+        }
+        .Orientation => {
+            let v = tiff_scalar_u32(doc, entry) ?? return .None
+            .Some(orientation_label(v))
+        }
+        .UserComment => user_comment_text(doc, entry)
     }
 }
 
@@ -372,7 +457,10 @@ fn trim_prefix_ci(text: str, prefix_lower: str) -> str {
 
 fn parse_enum_u32(fmt: FieldFormat, text: str) -> Option<u32> {
     let t = text.trim()
-    if parse_u32_opt(t) is .Some(v) { return .Some(v) }
+    if parse_u32_opt(t) is .Some(v) {
+        if fmt is .Orientation && (v < 1u32 || v > 8u32) { return .None }
+        return .Some(v)
+    }
     let low = std.text.ascii_lower_str(t)
     match fmt {
         .ExposureProgram => match low {
@@ -426,6 +514,30 @@ fn parse_enum_u32(fmt: FieldFormat, text: str) -> Option<u32> {
             "srgb" => .Some(1)
             "adobe rgb" => .Some(2)
             "uncalibrated" => .Some(0xFFFF)
+            _ => .None
+        }
+        .ExposureMode => match low {
+            "auto" => .Some(0)
+            "manual" => .Some(1)
+            "auto bracket" => .Some(2)
+            _ => .None
+        }
+        .SceneCaptureType => match low {
+            "standard" => .Some(0)
+            "landscape" => .Some(1)
+            "portrait" => .Some(2)
+            "night" => .Some(3)
+            _ => .None
+        }
+        .Orientation => match low {
+            "horizontal (normal)" => .Some(1)
+            "mirror horizontal" => .Some(2)
+            "rotate 180" => .Some(3)
+            "mirror vertical" => .Some(4)
+            "mirror horizontal and rotate 270 cw" => .Some(5)
+            "rotate 90 cw" => .Some(6)
+            "mirror horizontal and rotate 90 cw" => .Some(7)
+            "rotate 270 cw" => .Some(8)
             _ => .None
         }
         _ => .None
@@ -488,12 +600,33 @@ fn encode_field_value(endian: Endian, entry: TagRef, fmt: FieldFormat, text: str
                 (5u16, 1u32, std.bytes.Bytes.into_vec(move bytes))
             }
         }
-        .ExposureProgram | .MeteringMode | .Flash | .ColorSpace => {
+        .ExposureProgram | .MeteringMode | .Flash | .ColorSpace | .ExposureMode | .SceneCaptureType | .Orientation => {
             let v = parse_enum_u32(fmt, text) ?? fail .BadInput
             if v > 65535u32 { fail .BadInput }
             let bytes = std.bytes.Bytes.new()
             push_u16(mut bytes, endian, v.to_u16())
             (3u16, 1u32, std.bytes.Bytes.into_vec(move bytes))
+        }
+        .FocalLength35 => {
+            let v = parse_u32_opt(trim_suffix_ci(text, "mm")) ?? fail .BadInput
+            let bytes = std.bytes.Bytes.new()
+            if entry.type_code == 3u16 {
+                if v > 65535u32 { fail .BadInput }
+                push_u16(mut bytes, endian, v.to_u16())
+                (3u16, 1u32, std.bytes.Bytes.into_vec(move bytes))
+            } else {
+                push_u32(mut bytes, endian, v)
+                (4u16, 1u32, std.bytes.Bytes.into_vec(move bytes))
+            }
+        }
+        .UserComment => {
+            let body = std.bytes.of_str(text)
+            body.push_byte(0u8)
+            let bytes = std.bytes.Bytes.new()
+            bytes.push_bytes(b"ASCII\x00\x00\x00")
+            bytes.push_bytes(body.view_of())
+            let n = bytes.len().to_u32()
+            (7u16, n, std.bytes.Bytes.into_vec(move bytes))
         }
     }
 }

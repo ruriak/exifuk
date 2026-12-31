@@ -34,7 +34,7 @@ fn build_fuji_maker() -> Vec<u8> {
     let m: Vec<u8> = []
     m.push_bytes(b"FUJIFILM")
     push_u32_le(mut m, 12u32)
-    push_u16_le(mut m, 7u16)
+    push_u16_le(mut m, 14u16)
     let quality_entry = push_entry(mut m, 0x1000u16, 2u16, 5u32, 0u32)
     let _ = push_entry(mut m, 0x1001u16, 3u16, 1u32, 3u32)
     let _ = push_entry(mut m, 0x1002u16, 3u16, 1u32, 0x100u32)
@@ -42,6 +42,13 @@ fn build_fuji_maker() -> Vec<u8> {
     let _ = push_entry(mut m, 0x1048u16, 9u16, 1u32, 64u32)
     let _ = push_entry(mut m, 0x1400u16, 3u16, 1u32, 1u32)
     let _ = push_entry(mut m, 0x1401u16, 3u16, 1u32, 0x600u32)
+    let _ = push_entry(mut m, 0x140Bu16, 3u16, 1u32, 200u32)
+    let _ = push_entry(mut m, 0x1041u16, 9u16, 1u32, (-8i32).to_u32())
+    let _ = push_entry(mut m, 0x1040u16, 9u16, 1u32, (8i32).to_u32())
+    let _ = push_entry(mut m, 0x1436u16, 3u16, 1u32, 0u32)
+    let _ = push_entry(mut m, 0x1100u16, 3u16, 1u32, 0u32)
+    let _ = push_entry(mut m, 0x1446u16, 3u16, 1u32, 0x00F0u32)
+    let _ = push_entry(mut m, 0x4100u16, 3u16, 1u32, 0u32)
     push_u32_le(mut m, 0u32)
     let data_off = m.len().to_u32()
     patch_u32_le(mut m, quality_entry + 8u64, data_off)
@@ -70,8 +77,8 @@ fn build_tiff() -> Vec<u8> {
 
     let exif_off = t.len().to_u32()
     patch_u32_le(mut t, exif_ptr_pos + 8u64, exif_off)
-    // Exif IFD: 8 entries.
-    push_u16_le(mut t, 8u16)
+    // Exif IFD: 13 entries.
+    push_u16_le(mut t, 13u16)
     let exp_entry = push_entry(mut t, 0x829Au16, 5u16, 1u32, 0u32)
     let fnum_entry = push_entry(mut t, 0x829Du16, 5u16, 1u32, 0u32)
     let _ = push_entry(mut t, 0x8827u16, 3u16, 1u32, 400u32)
@@ -81,6 +88,11 @@ fn build_tiff() -> Vec<u8> {
     let maker_data = build_fuji_maker()
     let maker_entry = push_entry(mut t, 0x927Cu16, 7u16, maker_data.len().to_u32(), 0u32)
     let lens_entry = push_entry(mut t, 0xA434u16, 2u16, 13u32, 0u32)
+    let offset_time_entry = push_entry(mut t, 0x9011u16, 2u16, 7u32, 0u32)
+    let _ = push_entry(mut t, 0xA405u16, 3u16, 1u32, 27u32)
+    let _ = push_entry(mut t, 0xA402u16, 3u16, 1u32, 0u32)
+    let _ = push_entry(mut t, 0xA406u16, 3u16, 1u32, 0u32)
+    let comment_entry = push_entry(mut t, 0x9286u16, 7u16, 14u32, 0u32)
     push_u32_le(mut t, 0u32)
 
     let off = t.len().to_u32()
@@ -114,6 +126,14 @@ fn build_tiff() -> Vec<u8> {
     let off = t.len().to_u32()
     patch_u32_le(mut t, lens_entry + 8u64, off)
     t.push_bytes(b"XF35mmF1.4 R\x00")
+
+    let off = t.len().to_u32()
+    patch_u32_le(mut t, offset_time_entry + 8u64, off)
+    t.push_bytes(b"+02:00\x00")
+
+    let off = t.len().to_u32()
+    patch_u32_le(mut t, comment_entry + 8u64, off)
+    t.push_bytes(b"ASCII\x00\x00\x00Hello\x00")
     t
 }
 
@@ -136,20 +156,33 @@ test "parse_exif_document decodes standard EXIF and Fujifilm recipe" {
     let jpg = build_fuji_jpeg()
     let maybe_doc = parse_exif_document("test.jpg", move jpg)?
     let .Some(doc) = maybe_doc else { assert false; return }
-    assert doc.fields.len() == 9
+    assert doc.fields.len() == 15
     let found_make = false
     let found_film = false
     let found_lens = false
     let found_shutter = false
+    let found_35mm = false
+    let found_offset = false
+    let found_mode = false
+    let found_scene = false
+    let found_orient = false
+    let found_comment = false
     for f in doc.fields {
         if f.name == "Make" { found_make = f.value == "FUJIFILM" }
         if f.name == "LensModel" { found_lens = f.value == "XF35mmF1.4 R" }
         if f.name == "ExposureTime" { found_shutter = f.value == "1/250 s" }
+        if f.name == "FocalLengthIn35mmFormat" { found_35mm = f.value == "27 mm" }
+        if f.name == "OffsetTimeOriginal" { found_offset = f.value == "+02:00" }
+        if f.name == "ExposureMode" { found_mode = f.value == "Auto" }
+        if f.name == "SceneCaptureType" { found_scene = f.value == "Standard" }
+        if f.name == "Orientation" { found_orient = f.value == "Horizontal (normal)" }
+        if f.name == "UserComment" { found_comment = f.value == "Hello" }
     }
     for f in doc.fuji {
         if f.name == "FilmMode" { found_film = f.value == "Classic Chrome" }
     }
     assert found_make && found_lens && found_shutter && found_film
+    assert found_35mm && found_offset && found_mode && found_scene && found_orient && found_comment
 }
 
 test "set_field patches ASCII and numeric values and survives round-trip" {
@@ -191,4 +224,59 @@ fn index_of_field(doc: ExifDocument, name: str) -> i64 {
 test "edited_copy_path inserts suffix before extension" {
     assert edited_copy_path("/photos/beach.jpg") == "/photos/beach_edited.jpg"
     assert edited_copy_path("/photos/beach") == "/photos/beach_edited"
+}
+
+test "format_tone handles full and half Fujifilm steps" {
+    assert format_tone(0i32) == "0 (Normal)"
+    assert format_tone(-8i32) == "+0.5 (Hard)"
+    assert format_tone(8i32) == "-0.5 (Soft)"
+    assert format_tone(-16i32) == "+1 (Hard)"
+    assert format_tone(16i32) == "-1 (Soft)"
+    assert format_tone(-24i32) == "+1.5 (Hard)"
+}
+
+test "Fujifilm extended MakerNote tags decode in the fixture" {
+    let jpg = build_fuji_jpeg()
+    let maybe_doc = parse_exif_document("test.jpg", move jpg)?
+    let .Some(doc) = maybe_doc else { assert false; return }
+    let auto_dr = ""
+    let highlight = ""
+    let shadow = ""
+    let generation = ""
+    let bracketing = ""
+    let flicker = ""
+    let faces = ""
+    for f in doc.fuji {
+        if f.name == "AutoDynamicRange" { auto_dr = f.value.clone() }
+        if f.name == "HighlightTone" { highlight = f.value.clone() }
+        if f.name == "ShadowTone" { shadow = f.value.clone() }
+        if f.name == "ImageGeneration" { generation = f.value.clone() }
+        if f.name == "AutoBracketing" { bracketing = f.value.clone() }
+        if f.name == "FlickerReduction" { flicker = f.value.clone() }
+        if f.name == "FacesDetected" { faces = f.value.clone() }
+    }
+    assert auto_dr == "200%"
+    assert highlight == "+0.5 (Hard)"
+    assert shadow == "-0.5 (Soft)"
+    assert generation == "Original Image"
+    assert bracketing == "Off"
+    assert flicker == "Off"
+    assert faces == "0"
+}
+
+test "exposure mode and orientation enum parsing accepts labels and numbers" {
+    let jpg = build_fuji_jpeg()
+    let maybe_doc = parse_exif_document("test.jpg", move jpg)?
+    let .Some(doc) = maybe_doc else { assert false; return }
+    let mode_idx = index_of_field(doc, "ExposureMode")
+    assert mode_idx >= 0
+    set_field(mut doc, mode_idx.to_u64(), "Manual")?
+    let rebuilt = document_bytes(doc)?
+    let maybe_doc2 = parse_exif_document("test.jpg", move rebuilt)?
+    let .Some(doc2) = maybe_doc2 else { assert false; return }
+    let ok = false
+    for f in doc2.fields {
+        if f.name == "ExposureMode" { ok = f.value == "Manual" }
+    }
+    assert ok
 }
