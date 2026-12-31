@@ -1,0 +1,33 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#191C22"/>
+      <stop offset="0.55" stop-color="#121419"/>
+      <stop offset="1" stop-color="#0B0C0E"/>
+    </linearGradient>
+    <radialGradient id="halo" cx="0.5" cy="0.46" r="0.5">
+      <stop offset="0" stop-color="#F5A623" stop-opacity="0.18"/>
+      <stop offset="1" stop-color="#F5A623" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="blood" cx="0.38" cy="0.32" r="0.75">
+      <stop offset="0" stop-color="#FF6B5E"/>
+      <stop offset="0.45" stop-color="#E03535"/>
+      <stop offset="1" stop-color="#9E1717"/>
+    </radialGradient>
+  </defs>
+  <rect x="16" y="16" width="480" height="480" rx="112" fill="url(#bg)" stroke="#2E323A" stroke-width="4"/>
+  <circle cx="256.0" cy="238.0" r="216" fill="url(#halo)"/>
+  <circle cx="256.0" cy="238.0" r="178" fill="#171A20" stroke="#3A3F49" stroke-width="10"/>
+  <circle cx="256.0" cy="238.0" r="169" fill="none" stroke="#F5A623" stroke-opacity="0.35" stroke-width="2.5"/>
+  <circle cx="256.0" cy="238.0" r="158" fill="#0B0C0E"/>
+      <path d="M 256.0 82.0 A 156.0 156.0 0 0 1 391.1 316.0 L 316.0 238.0 L 286.0 186.0 Z" fill="#F5A623" stroke="#14161A" stroke-width="7" stroke-linejoin="round"/>
+      <path d="M 391.1 160.0 A 156.0 156.0 0 0 1 256.0 394.0 L 286.0 290.0 L 316.0 238.0 Z" fill="#D98C14" stroke="#14161A" stroke-width="7" stroke-linejoin="round"/>
+      <path d="M 391.1 316.0 A 156.0 156.0 0 0 1 120.9 316.0 L 226.0 290.0 L 286.0 290.0 Z" fill="#FFBD45" stroke="#14161A" stroke-width="7" stroke-linejoin="round"/>
+      <path d="M 256.0 394.0 A 156.0 156.0 0 0 1 120.9 160.0 L 196.0 238.0 L 226.0 290.0 Z" fill="#E2971D" stroke="#14161A" stroke-width="7" stroke-linejoin="round"/>
+      <path d="M 120.9 316.0 A 156.0 156.0 0 0 1 256.0 82.0 L 226.0 186.0 L 196.0 238.0 Z" fill="#FFC65A" stroke="#14161A" stroke-width="7" stroke-linejoin="round"/>
+      <path d="M 120.9 160.0 A 156.0 156.0 0 0 1 391.1 160.0 L 286.0 186.0 L 226.0 186.0 Z" fill="#C97F10" stroke="#14161A" stroke-width="7" stroke-linejoin="round"/>
+  <circle cx="256.0" cy="238.0" r="60" fill="#0A0B0D"/>
+  <circle cx="256.0" cy="238.0" r="60" fill="none" stroke="#FFCF6E" stroke-opacity="0.35" stroke-width="3"/>
+  <path d="M 330 374 C 336 392 356 410 356 436 C 356 454 346 466 334 466 C 322 466 312 454 312 436 C 312 412 326 398 330 374 Z" fill="url(#blood)" stroke="#6D1010" stroke-width="3"/>
+  <ellipse cx="323" cy="429" rx="5.5" ry="9" fill="#FFD2CC" opacity="0.7" transform="rotate(-18 323 429)"/>
+</svg>

@@ -1,6 +1,6 @@
 namespace exifuk
 
-// EXIFUK desktop application: dark 50/50 inspector, histogram canvas, editable
+// EXIFUK desktop application: dark 60/40 inspector, histogram canvas, editable
 // standard EXIF fields and read-only Fujifilm X recipe, lossless save actions.
 
 pub const APP_TITLE: str = "EXIFUK"
@@ -14,6 +14,7 @@ pub struct ImageUpload {
 pub struct AppState {
     pub doc: ExifDocument
     pub has_image: bool
+    pub logo_id: ui.ImageId
     pub image_id: ui.ImageId
     pub image_w: u32
     pub image_h: u32
@@ -47,6 +48,7 @@ pub fn initial_state() -> AppState {
     AppState {
         doc: empty_exif_document()
         has_image: false
+        logo_id: ui.ImageId.none()
         image_id: ui.ImageId.none()
         image_w: 0u32
         image_h: 0u32
@@ -55,7 +57,7 @@ pub fn initial_state() -> AppState {
         editing: Option<u64>.None
         edit_buffer: ""
         path_input: ""
-        status: "Click Open to browse for a Fujifilm JPEG, or pass a path on the command line."
+        status: "Click Open to browse a Picture, or pass a path on the command line."
         status_is_error: false
         dirty: false
         pending_open: Option<str>.None
@@ -241,6 +243,10 @@ fn draw_top_bar(s: AppState, mut v: ui.View<Msg>, p: Palette) {
         align: .Center
         style: bar_style
     }) { mut v =>
+        if !s.logo_id.is_none() {
+            v.image("logo", ui.Size { w: 26.0, h: 26.0 }, s.logo_id)
+            v.describe_image("EXIFUK logo: camera lens iris dripping a blood drop")
+        }
         v.text_box("title", APP_TITLE, ui.Sizing.Hug, ui.Sizing.Hug, title_style)
         v.field("path", "", s.path_input, ui.FieldSpec { w: .Fill, h: ui.Sizing.Fixed(30.0), style: field_style }, { move value => Msg.PathChanged(value) })
         v.on_key(ui.KeyIn.Enter, ui.Mods {}, .OpenRequested)
@@ -273,7 +279,7 @@ fn draw_image_pane(s: AppState, mut v: ui.View<Msg>, p: Palette, vp: ui.Size) {
         style: pane_style
     }) { mut v =>
         if s.has_image && !s.image_id.is_none() && s.image_w > 0u32 && s.image_h > 0u32 {
-            let avail_w = vp.w * 0.5 - 72.0
+            let avail_w = vp.w * 0.6 - 72.0
             let avail_h = vp.h - 48.0 - 86.0
             let aw = if avail_w < 64.0 { 64.0 } else { avail_w }
             let ah = if avail_h < 64.0 { 64.0 } else { avail_h }
@@ -287,14 +293,18 @@ fn draw_image_pane(s: AppState, mut v: ui.View<Msg>, p: Palette, vp: ui.Size) {
             v.image("photo", ui.Size { w: disp_w, h: disp_h }, s.image_id)
             v.text("info", "${base_name(s.path_input)}  |  ${s.image_w} x ${s.image_h}", info_style)
         } else {
-            v.text("placeholder", "Click Open to browse for a Fujifilm JPEG to inspect its EXIF metadata and histogram.", placeholder_style)
+            if !s.logo_id.is_none() {
+                v.image("logo_hero", ui.Size { w: 72.0, h: 72.0 }, s.logo_id)
+                v.describe_image("EXIFUK logo: camera lens iris dripping a blood drop")
+            }
+            v.text("placeholder", "Click Open to browse a Picture, or pass a path on the command line.", placeholder_style)
         }
     }
 }
 
 fn draw_side_pane(s: AppState, mut v: ui.View<Msg>, p: Palette, vp: ui.Size) {
-    let side_w_raw = vp.w * 0.5
-    let side_w = if side_w_raw < 320.0 { 320.0 } else { side_w_raw }
+    let side_w_raw = vp.w * 0.4
+    let side_w = if side_w_raw < 360.0 { 360.0 } else { side_w_raw }
     let panel_style = v.style(ui.Style {
         bg: .Some(p.panel)
         pad: ui.Insets.all(14.0)
@@ -452,6 +462,7 @@ fn draw_field_row(s: AppState, mut v: ui.View<Msg>, i: u64, p: Palette) {
         style: row_style
     }) { mut v =>
         v.text_box("label", s.doc.fields[i].label, ui.Sizing.Fixed(132.0), ui.Sizing.Hug, label_style)
+        if !editing_this { v.on_click(.StartEdit(i)) }
         if editing_this {
             v.field("edit_field", "", s.edit_buffer, ui.FieldSpec { w: .Fill, h: ui.Sizing.Fixed(26.0), style: field_style }, { move value => Msg.EditChanged(value) })
             v.button_styled("apply", "+", apply_style, .CommitEdit)
@@ -459,6 +470,7 @@ fn draw_field_row(s: AppState, mut v: ui.View<Msg>, i: u64, p: Palette) {
         } else {
             let value_st = if s.doc.fields[i].dirty { dirty_style } else { value_style }
             v.text_box("value", s.doc.fields[i].value, ui.Sizing.Fill, ui.Sizing.Hug, value_st)
+            v.on_click(.StartEdit(i))
             v.button_styled("edit", "✎", compact_style, .StartEdit(i))
         }
     }
@@ -536,6 +548,12 @@ pub fn run_gui(mut state: AppState) -> u8 needs { ui.WindowHost, std.sys.Fs, std
     let sh = ui.Window.open(1280.0, 800.0, APP_TITLE, ui.tokens.Theme.Dark, ui.SurfaceMode.Standard {})
     if !sh.is_open() { return 2u8 }
     defer sh.close()
+    match decode_logo() {
+        .Some(img) => {
+            state.logo_id = sh.upload_image(img.pixels.view_of(), img.w.to_u64(), img.h.to_u64())
+        }
+        .None => {}
+    }
     let w = ui.Scene.new<Msg>(1280.0, 800.0)
     let empty_ev = ui.engine.HostEvent { kind: 0u32, mods: 0u32, a: 0i32, b: 0i32, t_ns: 0u64 }
     let events = std.buf.filled<ui.engine.HostEvent>(32u64, empty_ev)

@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=EXIFUK
+Comment=Fujifilm X-series JPEG EXIF inspector
+Exec=exifuk %f
+Icon=exifuk
+Terminal=false
+Categories=Graphics;Photography;
+MimeType=image/jpeg;

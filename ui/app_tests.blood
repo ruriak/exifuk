@@ -78,3 +78,74 @@ test "on_msg handles path, editing buffer and save guard" {
     let _ = on_msg(mut s, Msg.SaveRequested(.Copy), ui.Cmds.new<Msg>())
     assert s.pending_save is .None && s.status == "No changes to save."
 }
+
+test "initial status uses the requested open hint" {
+    let s = initial_state()
+    assert s.status == "Click Open to browse a Picture, or pass a path on the command line."
+}
+
+test "layout splits the window 60/40 between image and side panes" {
+    let s = demo_state()
+    let w = ui.Scene.open<Msg>(512u64, 1280.0, 800.0)
+    let sh = ui.FakeShell {}
+    let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
+    let img = w.rect_of(ui.key("root").child("main").child("image_pane"))
+    let side = w.rect_of(ui.key("root").child("main").child("side_pane"))
+    if img is .Some(r) {
+        assert r.w > 760.0 && r.w < 776.0
+    } else {
+        assert false
+    }
+    if side is .Some(r) {
+        assert r.w > 504.0 && r.w < 520.0
+    } else {
+        assert false
+    }
+}
+
+test "clicking a field value or label text opens inline editing" {
+    provide { std.sys.SystemFs, std.sys.SystemEnv } {
+        let loaded = load_image_file("tests/fixtures/fuji_sample.jpg")?
+        let s = initial_state()
+        apply_loaded(mut s, move loaded)
+        assert s.doc.fields.len() >= 2u64
+        let first_value = s.doc.fields[0].value.clone()
+        let second_value = s.doc.fields[1].value.clone()
+        let w = ui.Scene.open<Msg>(512u64, 1280.0, 800.0)
+        let sh = ui.FakeShell {}
+        let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
+        let meta = ui.key("root").child("main").child("side_pane").child("meta")
+        let value_id = meta.child("std_row").index(0u64).child("value")
+        w.input_with(mut s, ui.Input.Activate { id: value_id }, draw, on_msg)
+        assert s.editing is .Some(0u64)
+        assert s.edit_buffer == first_value
+        let _ = on_msg(mut s, Msg.CancelEdit, ui.Cmds.new<Msg>())
+        let w2 = ui.Scene.open<Msg>(512u64, 1280.0, 800.0)
+        let _ = w2.step_with(s, mut sh, ui.OutlineText {}, draw)
+        let label_id = meta.child("std_row").index(1u64).child("label")
+        w2.input_with(mut s, ui.Input.Activate { id: label_id }, draw, on_msg)
+        assert s.editing is .Some(1u64)
+        assert s.edit_buffer == second_value
+    }
+}
+
+test "draw renders the logo thumbnail in the top bar and empty state" {
+    let s = initial_state()
+    let .Some(slot) = ui.ExternalSlot.new(2u32) else { assert false; return }
+    s.logo_id = ui.ImageId.external(slot)
+    let w = ui.Scene.open<Msg>(512u64, 1280.0, 800.0)
+    let sh = ui.FakeShell {}
+    let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
+    let top_logo = w.rect_of(ui.key("root").child("topbar").child("logo"))
+    if top_logo is .Some(r) {
+        assert r.w == 26.0 && r.h == 26.0
+    } else {
+        assert false
+    }
+    let hero_logo = w.rect_of(ui.key("root").child("main").child("image_pane").child("logo_hero"))
+    if hero_logo is .Some(r) {
+        assert r.w == 72.0 && r.h == 72.0
+    } else {
+        assert false
+    }
+}

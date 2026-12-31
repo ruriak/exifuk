@@ -3,10 +3,11 @@
 A small, native desktop inspector for **Fujifilm X-series JPEGs**, written in
 [Blood](https://github.com/anomalyco/blood) (`v0.0.28`).
 
-EXIFUK shows the photo on the left half of the window and a dark inspector strip on
-the right with a live RGB / luminance histogram and the camera metadata. Standard
-EXIF fields can be edited inline with the small pencil button next to each value;
-the Fujifilm X recipe decoded from the MakerNote is shown read-only. Saving rewrites
+EXIFUK shows the photo on the left 3/5 of the window and a dark inspector strip on
+the right 2/5 with a live RGB / luminance histogram and the camera metadata. Standard
+EXIF fields can be edited inline by clicking the field text (label or value) or the
+small pencil button next to it; the Fujifilm X recipe decoded from the MakerNote is
+shown read-only. Saving rewrites
 only the JPEG `APP1` (EXIF) segment, so the compressed image stream is never
 re-encoded and stays bit-for-bit identical.
 
@@ -14,10 +15,13 @@ re-encoded and stays bit-for-bit identical.
 
 ## Features
 
-- **50/50 dark desktop layout** built with the native Blood `ui` package.
-  - Left pane: aspect-fit image preview with filename and pixel dimensions.
-  - Right pane: histogram, editable standard EXIF, read-only Fujifilm X recipe,
+- **60/40 dark desktop layout** built with the native Blood `ui` package.
+  - Left pane (3/5): aspect-fit image preview with filename and pixel dimensions.
+  - Right pane (2/5): histogram, editable standard EXIF, read-only Fujifilm X recipe,
     and save actions.
+- **Iris + blood-drop app icon** (`assets/`): amber lens aperture dripping a small
+  blood drop, shown as the in-app logo thumbnail and available as PNG/SVG app icons.
+  Run `assets/install-desktop-entry.sh` to add the desktop entry and taskbar icon.
 - **Pure-Blood JPEG + TIFF/EXIF engine** (`exif/`):
   - Locates the EXIF `APP1` segment in a JPEG.
   - Reads little- and big-endian TIFF headers, IFD0 and ExifIFD.
@@ -88,8 +92,8 @@ standard EXIF plus a Fujifilm MakerNote, generated for the test suite.
 2. The left pane shows the image; the right strip shows the **HISTOGRAM** (switch
    between **RGB** overlays and **Luma**) and the metadata list.
 3. Expand the scrollable list:
-   - **STANDARD EXIF**: each field has a pencil button. Editing accepts the shown
-     value or a forgiving form:
+   - **STANDARD EXIF**: click the field label/value text or its pencil button to edit.
+     Editing accepts the shown value or a forgiving form:
      - text fields: plain text;
      - ISO / EXIF width / height: integer;
      - shutter speed: fraction or seconds (`1/250`, `1/250 s`, `0.004`);
