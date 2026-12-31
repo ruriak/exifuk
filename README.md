@@ -22,7 +22,8 @@ at a glance, tweak standard EXIF fields inline on JPEGs, rate or annotate your
 picks — and save without ever recompressing a single pixel: each save rewrites
 only the EXIF segment and keeps the original image stream byte-for-byte
 identical. RAF files open through their embedded high-resolution JPEG preview in
-read-only EXIF mode.
+read-only EXIF mode (**Linux only for now** — the macOS and Windows builds do not
+include RAF support yet).
 
 <br>
 
@@ -63,10 +64,12 @@ read-only EXIF mode.
   than a 48-sample curve by using all 256 bins.
 - **EXIF orientation applied on load**: rotated shots display upright while the
   original JPEG bytes stay untouched.
-- **Fujifilm RAF reading**: `.RAF` containers are parsed natively to extract the
-  embedded JPEG preview; preview, histogram, standard EXIF, Fujifilm X Recipe,
-  Fujifilm Camera, GPS, ratings and notes all work. EXIF fields are read-only and
-  save actions are disabled for RAF files, so the original raw is never modified.
+- **Fujifilm RAF reading (Linux only for now)**: `.RAF` containers are parsed
+  natively to extract the embedded JPEG preview; preview, histogram, standard
+  EXIF, Fujifilm X Recipe, Fujifilm Camera, GPS, ratings and notes all work. EXIF
+  fields are read-only and save actions are disabled for RAF files, so the
+  original raw is never modified. macOS and Windows builds do not support RAF
+  yet.
 - **Rating bar below the photo**: `DEL` marks a photo to delete (blood red) and
   five blood-drop buttons rate it 1–5 with a light-yellow → royal-purple gradient.
   Hovering shows the hint (`Mark to delete`, `Above average, needs editing`,
@@ -252,7 +255,7 @@ All source, comments, identifiers, UI text, tests and documentation are in
 ## Known limitations
 
 - **Standard EXIF fields only are editable, and only for JPEGs.** Fujifilm RAF
-  files open in read-only EXIF mode (preview, histogram, metadata, ratings and
+  support is currently Linux only; RAF files open in read-only EXIF mode (preview, histogram, metadata, ratings and
   notes work; Save Copy/Overwrite and inline editing are disabled). The Fujifilm
   MakerNote, GPS section and the rating/notes store are read-only w.r.t. the
   JPEG; MakerNote bytes are preserved untouched when standard fields are saved.
