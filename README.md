@@ -1,6 +1,10 @@
 # EXIFUK
 
+<img src="assets/icon-256.png" alt="EXIFUK logo" width="128" height="128">
+
 **v1.1.0** · Written in [Blood](https://github.com/anomalyco/blood) (`v0.0.28`).
+
+<img src="docs/blood-logo.svg" alt="Blood" width="110">
 
 EXIFUK is a fast, native desktop inspector for **Fujifilm X-series JPEGs**. See
 the photo, its RGB / luminance histogram and the full film recipe at a glance,
