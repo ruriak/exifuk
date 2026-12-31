@@ -389,6 +389,7 @@ fn draw_metadata_list(s: AppState, mut v: ui.View<Msg>, p: Palette) {
                     draw_field_row(s, mut v, i, p)
                     i += 1u64
                 }
+                v.spacer("std_section_gap", ui.Sizing.Fill, ui.Sizing.Fixed(12.0))
             }
             if s.doc.fuji.len() > 0u64 {
                 v.text("fuji_head", "FUJIFILM X RECIPE", section_style)
@@ -397,7 +398,9 @@ fn draw_metadata_list(s: AppState, mut v: ui.View<Msg>, p: Palette) {
                     draw_fuji_row(s, mut v, i, p)
                     i += 1u64
                 }
+                v.spacer("fuji_section_gap", ui.Sizing.Fill, ui.Sizing.Fixed(12.0))
             }
+            v.spacer("meta_end_gap", ui.Sizing.Fill, ui.Sizing.Fixed(8.0))
         }
     })
 }
@@ -534,6 +537,7 @@ fn draw_footer(s: AppState, mut v: ui.View<Msg>, p: Palette) {
         ..ui.Style.plain()
     })
     v.col("footer", ui.Box { w: .Fill, h: .Hug, gap: 6.0 }) { mut v =>
+        v.spacer("footer_top_gap", ui.Sizing.Fill, ui.Sizing.Fixed(6.0))
         v.button_styled("save_copy", "Save Copy", primary_style, .SaveRequested(.Copy))
         v.button_styled("overwrite", "Overwrite Original", secondary_style, .SaveRequested(.Overwrite))
         if !s.status.is_empty() {
