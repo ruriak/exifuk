@@ -1,15 +1,12 @@
 # EXIFUK
 
-**v1.0.0** · A small, native desktop inspector for **Fujifilm X-series JPEGs**,
-written in [Blood](https://github.com/anomalyco/blood) (`v0.0.28`).
+**v1.0.0** · Written in [Blood](https://github.com/anomalyco/blood) (`v0.0.28`).
 
-EXIFUK shows the photo on the left 3/5 of the window and a dark inspector strip on
-the right 2/5 with a live RGB / luminance histogram and the camera metadata. Standard
-EXIF fields can be edited inline by clicking the field text (label or value) or the
-`Edit` button; the Fujifilm X recipe and the rest of the MakerNote metadata are
-shown read-only in separate sections. Saving rewrites only the JPEG `APP1` (EXIF)
-segment, so the compressed image stream is never re-encoded and stays
-bit-for-bit identical.
+EXIFUK is a fast, native desktop inspector for **Fujifilm X-series JPEGs**. See
+the photo, its RGB / luminance histogram and the full film recipe at a glance,
+tweak standard EXIF fields inline, rate or annotate your picks — and save without
+ever recompressing a single pixel: each save rewrites only the EXIF segment and
+keeps the original image stream byte-for-byte identical.
 
 ![EXIFUK desktop window with a Fujifilm X-Pro3 JPEG](docs/screenshot.jpg)
 
