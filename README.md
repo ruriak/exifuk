@@ -1,6 +1,6 @@
 # EXIFUK
 
-**v1.0.0** · Written in [Blood](https://github.com/anomalyco/blood) (`v0.0.28`).
+**v1.1.0** · Written in [Blood](https://github.com/anomalyco/blood) (`v0.0.28`).
 
 EXIFUK is a fast, native desktop inspector for **Fujifilm X-series JPEGs**. See
 the photo, its RGB / luminance histogram and the full film recipe at a glance,
@@ -66,17 +66,25 @@ keeps the original image stream byte-for-byte identical.
   blood drop, shown as the in-app logo thumbnail and available as PNG/SVG app icons
   plus desktop entry/install script.
 
-## Version 1.0.0
+## Version 1.1.0
 
-- Package version: `1.0.0` (`package.blood`).
+- Package version: `1.1.0` (`package.blood`).
 - Built with Blood `0.0.28` and the official `image`, `ui`, `ui.app` and `ui.tokens`
   packages (all `.Blood` dependencies declared in `package.blood`).
 
-## Platforms
+## Download & platforms
 
-- **Linux x86-64** (Wayland/X11, `wgpu-native`) — primary, fully tested.
-- **macOS arm64** — native AppKit + Metal backend from the Blood `ui` package.
-- **Windows x86-64** — native Direct3D 12 / Win32 backend (experimental in Blood `0.0.28`).
+Download the latest binaries from the
+[GitHub Releases](https://github.com/ruriak/exifuk/releases) page:
+
+- **Linux x86-64** (Wayland/X11, `wgpu-native`): `exifuk-linux-x86_64.tar.gz` —
+  primary target, tested locally.
+- **macOS arm64**: `exifuk-macos-arm64.zip` (`EXIFUK.app`, native AppKit + Metal
+  backend from the Blood `ui` package). **Built by GitHub Actions but not yet
+  tested by a human on a Mac** — please report issues.
+- **Windows x86-64**: `exifuk-windows-x86_64.zip` (`exifuk.exe`, native Direct3D 12
+  / Win32 backend, experimental in Blood `0.0.28`). **Built by GitHub Actions but
+  not yet tested by a human on Windows** — please report issues.
 
 The file picker uses the native dialog per OS (`zenity` on Linux, `osascript` on
 macOS, PowerShell `OpenFileDialog` on Windows). The rating/notes store lives in
@@ -167,7 +175,7 @@ standard EXIF and a Fujifilm MakerNote, generated for the test suite.
 
 ```text
 exifuk/
-├── package.blood            # Package manifest (v1.0.0) and .Blood dependencies
+├── package.blood            # Package manifest (v1.1.0) and .Blood dependencies
 ├── main.blood               # Entry point: CLI path argument + window loop
 ├── loader.blood             # Filesystem, image decode + orientation, histogram,
 │                            #   save boundary, async file picker, clipboard paths
