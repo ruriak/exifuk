@@ -59,7 +59,7 @@ test "clicking Open requests the native file picker through the scene" {
     let open_id = ui.key("root").child("topbar").child("open")
     w.input_with(mut s, ui.Input.Activate { id: open_id }, draw, on_msg)
     assert s.pending_browse
-    assert s.status == "Choose a JPEG file..."
+    assert s.status == "Choose an image file..."
     assert !s.status_is_error
 }
 
@@ -166,7 +166,7 @@ test "clicking the centered logo opens the file browser" {
     let hero_id = ui.key("root").child("main").child("image_pane").child("logo_hero")
     w.input_with(mut s, ui.Input.Activate { id: hero_id }, draw, on_msg)
     assert s.pending_browse
-    assert s.status == "Choose a JPEG file..."
+    assert s.status == "Choose an image file..."
     assert !s.status_is_error
 }
 
@@ -582,4 +582,22 @@ test "GPS section falls back to a muted message in Complete tab when file has no
         assert w.rect_of(meta.child("gps_head")).is_some()
         assert w.rect_of(meta.child("gps_empty")).is_some()
     }
+}
+
+test "RAF images are read-only in the UI" {
+    let s = demo_state()
+    s.is_raw = true
+    s.doc = demo_document()
+    s.dirty = false
+    let _ = on_msg(mut s, Msg.StartEdit(1u64), ui.Cmds.new<Msg>())
+    assert s.editing is .None
+    assert s.status == "RAF files are read-only in EXIFUK."
+    let _ = on_msg(mut s, Msg.SaveRequested(.Copy), ui.Cmds.new<Msg>())
+    assert s.pending_save is .None
+    assert s.status == "RAF files are read-only in EXIFUK."
+    let _ = on_msg(mut s, Msg.SaveRequested(.Overwrite), ui.Cmds.new<Msg>())
+    assert s.pending_save is .None && !s.confirm_overwrite
+    let w = ui.Scene.open<Msg>(512u64, 1280.0, 800.0)
+    let sh = ui.FakeShell {}
+    let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
 }

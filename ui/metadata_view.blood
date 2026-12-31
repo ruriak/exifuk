@@ -238,7 +238,7 @@ fn draw_field_row(s: AppState, mut v: ui.View<Msg>, i: u64, p: Palette) {
         font: font(12.0, ui.FACE_BOLD)
         ..ui.Style.plain()
     })
-    let editing_this = s.editing == .Some(i)
+    let editing_this = !s.is_raw && s.editing == .Some(i)
     v.row_at("std_row", i, ui.Box {
         w: .Fill
         h: .Hug
@@ -247,7 +247,7 @@ fn draw_field_row(s: AppState, mut v: ui.View<Msg>, i: u64, p: Palette) {
         style: row_style
     }) { mut v =>
         v.text_box("label", s.doc.fields[i].label, ui.Sizing.Fixed(132.0), ui.Sizing.Hug, label_style)
-        if !editing_this { v.on_click(.StartEdit(i)) }
+        if !s.is_raw && !editing_this { v.on_click(.StartEdit(i)) }
         if editing_this {
             v.field("edit_field", "", s.edit_buffer, ui.FieldSpec { w: .Fill, h: ui.Sizing.Fixed(26.0), style: field_style }, { move value => Msg.EditChanged(value) })
             v.on_key(ui.KeyIn.Enter, ui.Mods {}, .CommitEdit)
@@ -257,8 +257,10 @@ fn draw_field_row(s: AppState, mut v: ui.View<Msg>, i: u64, p: Palette) {
         } else {
             let value_st = if s.doc.fields[i].dirty { dirty_style } else { value_style }
             v.text_box("value", s.doc.fields[i].value, ui.Sizing.Fill, ui.Sizing.Hug, value_st)
-            v.on_click(.StartEdit(i))
-            v.button_styled("edit", "Edit", edit_style, .StartEdit(i))
+            if !s.is_raw {
+                v.on_click(.StartEdit(i))
+                v.button_styled("edit", "Edit", edit_style, .StartEdit(i))
+            }
         }
     }
 }

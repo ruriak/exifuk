@@ -98,7 +98,7 @@ pub fn run_gui(mut state: AppState) -> u8 needs { ui.WindowHost, std.sys.Fs, std
                         state.status = "Opening image..."
                         state.status_is_error = false
                     } else {
-                        state.status = "Clipboard does not contain a JPEG path."
+                        state.status = "Clipboard does not contain an image path."
                         state.status_is_error = true
                     }
                 }

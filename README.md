@@ -16,11 +16,13 @@
 
 </div>
 
-EXIFUK is a fast, native desktop inspector for **Fujifilm X-series JPEGs**. See
-the photo, its RGB / luminance histogram and the full film recipe at a glance,
-tweak standard EXIF fields inline, rate or annotate your picks — and save without
-ever recompressing a single pixel: each save rewrites only the EXIF segment and
-keeps the original image stream byte-for-byte identical.
+EXIFUK is a fast, native desktop inspector for **Fujifilm X-series JPEGs and
+RAF raws**. See the photo, its RGB / luminance histogram and the full film recipe
+at a glance, tweak standard EXIF fields inline on JPEGs, rate or annotate your
+picks — and save without ever recompressing a single pixel: each save rewrites
+only the EXIF segment and keeps the original image stream byte-for-byte
+identical. RAF files open through their embedded high-resolution JPEG preview in
+read-only EXIF mode.
 
 <br>
 
@@ -61,12 +63,16 @@ keeps the original image stream byte-for-byte identical.
   than a 48-sample curve by using all 256 bins.
 - **EXIF orientation applied on load**: rotated shots display upright while the
   original JPEG bytes stay untouched.
+- **Fujifilm RAF reading**: `.RAF` containers are parsed natively to extract the
+  embedded JPEG preview; preview, histogram, standard EXIF, Fujifilm X Recipe,
+  Fujifilm Camera, GPS, ratings and notes all work. EXIF fields are read-only and
+  save actions are disabled for RAF files, so the original raw is never modified.
 - **Rating bar below the photo**: `DEL` marks a photo to delete (blood red) and
   five blood-drop buttons rate it 1–5 with a light-yellow → royal-purple gradient.
   Hovering shows the hint (`Mark to delete`, `Above average, needs editing`,
   `Good, needs improvements`, `Great shot!`, `Awesome shot!!`, `Masterpiece`).
   Marks and the **Photographer's note** box (click to edit, Enter to save) persist
-  in `~/.local/share/exifuk/ratings.json` without touching the JPEG.
+  in `~/.local/share/exifuk/ratings.json` without touching the image file.
 - **Lossless save actions:**
   - **Save Copy** writes `<stem>_edited<ext>` next to the original.
   - **Overwrite Original** atomically replaces the original after a two-click
@@ -74,9 +80,9 @@ keeps the original image stream byte-for-byte identical.
   - Both are enabled only when there are unsaved edits and always replace only the
     EXIF `APP1` payload.
 - **Fast navigation**: open with `exifuk <path>`, the yellow **Open** button (native
-  GTK chooser via `zenity`), **Ctrl+V** with a copied JPEG path/`file://` URI, or
+  GTK chooser via `zenity`), **Ctrl+V** with a copied image path/`file://` URI, or
   **Open With → EXIFUK** in Flea (`assets/install-desktop-entry.sh`). Browse sibling
-  JPEGs with **← / →** or the `<` `>` buttons.
+  JPEGs and RAFs with **← / →** or the `<` `>` buttons.
 - **Keyboard shortcuts**: `Ctrl+O` open, `Ctrl+S` Save Copy, `Ctrl+V` paste path,
   `←`/`→` previous/next photo, `1`–`5` rate, `0` clear mark, `Enter`/`Esc` apply /
   cancel inline edits. Editing fields suspend the single-key shortcuts.
@@ -116,7 +122,7 @@ Windows artifacts to the GitHub Release.
 - Blood `0.0.28` with the `image`, `ui`, `ui.app` and `ui.tokens` packages (all
   `.Blood` dependencies are declared in `package.blood`).
 - `zenity` on `PATH` for the **Open** file chooser on Linux (already installed on
-  Omarchy); the dialog offers a JPEG filter plus an All files filter and starts in
+  Omarchy); the dialog offers a Fujifilm (JPEG/RAF) filter plus an All files filter and starts in
   the current photo's folder, `~/Pictures`, or `$HOME`. Without `zenity` only the
   **Open** button fails; path, `Ctrl+V` and Open With still work.
 - Linux x86-64 for the desktop window (macOS/other hosts follow the `ui` package
@@ -150,7 +156,7 @@ blood build
 ```
 
 Optional desktop integration (launcher, taskbar icon and **Open With** handler for
-`image/jpeg` in Flea and other file managers):
+`image/jpeg` and `image/x-fuji-raf` in Flea and other file managers):
 
 ```sh
 ./assets/install-desktop-entry.sh
@@ -161,9 +167,10 @@ standard EXIF and a Fujifilm MakerNote, generated for the test suite.
 
 ## Using the inspector
 
-1. Launch with a path (`./exifuk photo.jpg`), click **Open** to browse with the
-   native GTK chooser, press **Ctrl+V** to open a JPEG path copied from the file
-   manager, or right-click a JPEG in Flea and choose **Open With → EXIFUK**.
+1. Launch with a path (`./exifuk photo.jpg` or `./exifuk capture.RAF`), click
+   **Open** to browse with the native GTK chooser, press **Ctrl+V** to open an
+   image path copied from the file manager, or right-click a JPEG/RAF in Flea and
+   choose **Open With → EXIFUK**.
 2. The left pane shows the image, exposure summary, technical caption, the
    **DEL / 1–5 blood-drop rating bar** and the **Photographer's note** box.
 3. The right pane shows the **HISTOGRAM** (switch between **RGB** overlays and
@@ -200,6 +207,7 @@ exifuk/
 ├── histogram.blood          # 256-bin RGB + luminance histogram
 ├── exif/
 │   ├── jpeg.blood           # JPEG segment scanning and APP1 replacement
+│   ├── raf.blood            # Fujifilm RAF header + embedded JPEG extraction
 │   ├── tiff.blood           # TIFF endian reader, IFD walker, in-place patcher
 │   ├── fuji.blood           # Read-only Fujifilm MakerNote decoder
 │   ├── model.blood          # EXIF/GPS field catalog, formatting, parsing, save bytes
@@ -224,9 +232,11 @@ All source, comments, identifiers, UI text, tests and documentation are in
 
 ## Tests
 
-`blood test` runs **46 tests** covering:
+`blood test` runs **53 tests** covering:
 
 - JPEG `APP1` discovery and byte-exact replacement;
+- Fujifilm RAF header validation, embedded JPEG extraction and malformed-container
+  rejection; RAF loading through the loader and read-only UI behavior;
 - parsing a synthetic Fujifilm JPEG (standard EXIF, GPS IFD, MakerNote recipe and
   camera tags, half-step tone curves, Auto DR, Focus Pixel, Image Stabilization);
 - patching ASCII/numeric/enum fields and surviving a save/reload round-trip;
@@ -241,9 +251,11 @@ All source, comments, identifiers, UI text, tests and documentation are in
 
 ## Known limitations
 
-- **Standard EXIF fields only are editable.** The Fujifilm MakerNote, GPS section
-  and the rating/notes store are read-only w.r.t. the JPEG; MakerNote bytes are
-  preserved untouched when standard fields are saved.
+- **Standard EXIF fields only are editable, and only for JPEGs.** Fujifilm RAF
+  files open in read-only EXIF mode (preview, histogram, metadata, ratings and
+  notes work; Save Copy/Overwrite and inline editing are disabled). The Fujifilm
+  MakerNote, GPS section and the rating/notes store are read-only w.r.t. the
+  JPEG; MakerNote bytes are preserved untouched when standard fields are saved.
 - Tags not already present in the file are not added, and no tag is deleted.
 - Editing replaces the existing tag's value and keeps its type (rationals are
   normalized/reduced). Unusual numeric inputs are rejected with a status message.
@@ -255,5 +267,5 @@ All source, comments, identifiers, UI text, tests and documentation are in
   responsive while the dialog is open, even on slow or large folders.
 - Native Drag & Drop from the file manager is not available yet: the Blood `ui`
   Wayland backend has an empty drop handler and no file-drop event in its ABI.
-  Use **Ctrl+V** with the copied JPEG path (or `Open`) until `pkg/ui` exposes it.
+  Use **Ctrl+V** with the copied image path (or `Open`) until `pkg/ui` exposes it.
 - Blood is pre-alpha; syntax and package APIs track `v0.0.28`.

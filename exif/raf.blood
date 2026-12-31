@@ -1,0 +1,41 @@
+namespace exifuk
+
+// Fujifilm RAF container helpers: validate the header and extract the embedded
+// JPEG preview (which carries the full EXIF/MakerNote data). Pure byte parsing.
+
+pub const RAF_MAGIC: str = "FUJIFILMCCD-RAW "
+
+fn raf_be_u32(bytes: [u8], off: u64) -> Option<u32> {
+    if off + 4u64 > bytes.len() { return .None }
+    let b0 = bytes[off].to_u64()
+    let b1 = bytes[off + 1u64].to_u64()
+    let b2 = bytes[off + 2u64].to_u64()
+    let b3 = bytes[off + 3u64].to_u64()
+    .Some((b0 << 24 | b1 << 16 | b2 << 8 | b3).to_u32())
+}
+
+/// Returns true when the bytes start with the 16-byte Fujifilm RAW header.
+pub fn is_raf_bytes(bytes: [u8]) -> bool {
+    if bytes.len() < 0x60u64 { return false }
+    let i: u64 = 0u64
+    while i < 16u64 {
+        if bytes[i] != RAF_MAGIC.byte(i) { return false }
+        i += 1u64
+    }
+    true
+}
+
+/// Extracts the embedded JPEG preview from RAF bytes, validating bounds and SOI.
+pub fn raf_embedded_jpeg(bytes: [u8]) -> Option<Vec<u8>> {
+    if !is_raf_bytes(bytes) { return .None }
+    let offset = raf_be_u32(bytes, 0x54u64) ?? return .None
+    let length = raf_be_u32(bytes, 0x58u64) ?? return .None
+    let off = offset.to_u64()
+    let len = length.to_u64()
+    let total = bytes.len()
+    if len < 4u64 || off > total || len > total - off { return .None }
+    if bytes[off] != 0xFF || bytes[off + 1u64] != 0xD8 { return .None }
+    let out: Vec<u8> = Vec.with_capacity(len)
+    out.push_bytes(bytes[off..off + len])
+    .Some(move out)
+}

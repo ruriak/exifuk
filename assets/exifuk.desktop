@@ -2,12 +2,12 @@
 Type=Application
 Name=EXIFUK
 GenericName=EXIF Inspector
-Comment=Fujifilm X-series JPEG EXIF inspector
+Comment=Fujifilm X-series JPEG & RAF EXIF inspector
 Exec=exifuk %f
 TryExec=exifuk
 Icon=exifuk
 Terminal=false
 StartupNotify=true
 Categories=Graphics;Photography;
-Keywords=EXIF;Fujifilm;JPEG;Metadata;Photo;
-MimeType=image/jpeg;
+Keywords=EXIF;Fujifilm;JPEG;RAF;Metadata;Photo;
+MimeType=image/jpeg;image/x-fuji-raf;

@@ -48,6 +48,8 @@ pub struct AppState {
     pub note_buffer: str
     pub pending_save_ratings: bool
     pub pending_upload: Option<ImageUpload>
+    pub is_raw: bool
+    pub file_size: u64
 }
 
 pub enum Msg {
@@ -106,6 +108,8 @@ pub fn initial_state() -> AppState {
         note_buffer: ""
         pending_save_ratings: false
         pending_upload: Option<ImageUpload>.None
+        is_raw: false
+        file_size: 0u64
     }
 }
 
@@ -118,6 +122,8 @@ pub fn apply_loaded(mut s: AppState, move loaded: LoadedImage) {
     s.has_image = true
     s.image_w = loaded.width
     s.image_h = loaded.height
+    s.is_raw = loaded.is_raw
+    s.file_size = loaded.file_size
     s.hist = move loaded.histogram
     s.hist_mode = HistMode.Rgb
     s.editing = Option<u64>.None
@@ -141,7 +147,11 @@ pub fn apply_loaded(mut s: AppState, move loaded: LoadedImage) {
         h: loaded.height.to_u64()
     })
     if document_has_exif(s.doc) {
-        s.status = "Loaded ${base_name(s.path_input)} (${loaded.width} x ${loaded.height})."
+        if s.is_raw {
+            s.status = "Loaded ${base_name(s.path_input)} (${loaded.width} x ${loaded.height}); RAF preview, EXIF is read-only."
+        } else {
+            s.status = "Loaded ${base_name(s.path_input)} (${loaded.width} x ${loaded.height})."
+        }
     } else {
         s.status = "Loaded ${base_name(s.path_input)} (${loaded.width} x ${loaded.height}); no EXIF metadata found."
     }
@@ -156,14 +166,14 @@ pub fn on_msg(mut s: AppState, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmd
         .BrowseRequested => {
             s.confirm_overwrite = false
             s.pending_browse = true
-            s.status = "Choose a JPEG file..."
+            s.status = "Choose an image file..."
             s.status_is_error = false
         }
         .OpenRequested => {
             s.confirm_overwrite = false
             let p = s.path_input.trim().clone()
             if p.is_empty() {
-                s.status = "Enter a JPEG path first."
+                s.status = "Enter an image path first."
                 s.status_is_error = true
             } else {
                 s.pending_open = .Some(move p)
@@ -191,15 +201,20 @@ pub fn on_msg(mut s: AppState, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmd
         }
         .StartEdit(index) => {
             s.confirm_overwrite = false
-            s.editing_note = false
-            s.note_buffer = ""
-            if index < s.doc.fields.len() {
-                let current = s.doc.fields[index].value.clone()
-                s.editing = .Some(index)
-                s.edit_buffer = move current
-                s.status = "Editing ${s.doc.fields[index].label}. Press Enter to apply or Esc to cancel."
+            if s.is_raw {
+                s.status = "RAF files are read-only in EXIFUK."
                 s.status_is_error = false
-                cmds.focus(edit_field_id(index))
+            } else {
+                s.editing_note = false
+                s.note_buffer = ""
+                if index < s.doc.fields.len() {
+                    let current = s.doc.fields[index].value.clone()
+                    s.editing = .Some(index)
+                    s.edit_buffer = move current
+                    s.status = "Editing ${s.doc.fields[index].label}. Press Enter to apply or Esc to cancel."
+                    s.status_is_error = false
+                    cmds.focus(edit_field_id(index))
+                }
             }
         }
         .EditChanged(value) => {
@@ -329,7 +344,11 @@ pub fn on_msg(mut s: AppState, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmd
             }
         }
         .SaveRequested(mode) => {
-            if !s.dirty || !document_has_exif(s.doc) {
+            if s.is_raw {
+                s.confirm_overwrite = false
+                s.status = "RAF files are read-only in EXIFUK."
+                s.status_is_error = false
+            } else if !s.dirty || !document_has_exif(s.doc) {
                 s.confirm_overwrite = false
                 s.status = "No changes to save."
                 s.status_is_error = false
@@ -435,7 +454,9 @@ pub fn draw(s: AppState, mut v: ui.View<Msg>) {
     })
     let primary_mod = if std.os.macos() { ui.Mods { cmd: true } } else { ui.Mods { ctrl: true } }
     v.key(ui.KeyIn.Char { ch: 111u32 }, primary_mod, .BrowseRequested)
-    v.key(ui.KeyIn.Char { ch: 115u32 }, primary_mod, .SaveRequested(.Copy))
+    if !s.is_raw {
+        v.key(ui.KeyIn.Char { ch: 115u32 }, primary_mod, .SaveRequested(.Copy))
+    }
     if s.editing is .None && !s.editing_note {
         v.key(ui.KeyIn.Char { ch: 118u32 }, primary_mod, .PasteOpen)
     }
@@ -566,8 +587,14 @@ fn draw_image_pane(s: AppState, mut v: ui.View<Msg>, p: Palette, vp: ui.Size) {
                 v.text("summary", summary, summary_style)
             }
             let dims = "${s.image_w} x ${s.image_h} (${format_megapixels(s.image_w, s.image_h)} MP)"
-            if s.doc.file_size > 0u64 {
-                v.text("info", "${base_name(s.path_input)}  |  ${dims}  |  ${format_file_mb(s.doc.file_size)}", info_style)
+            if s.is_raw {
+                if s.file_size > 0u64 {
+                    v.text("info", "RAF  |  ${base_name(s.path_input)}  |  ${dims}  |  ${format_file_mb(s.file_size)}", info_style)
+                } else {
+                    v.text("info", "RAF  |  ${base_name(s.path_input)}  |  ${dims}", info_style)
+                }
+            } else if s.file_size > 0u64 {
+                v.text("info", "${base_name(s.path_input)}  |  ${dims}  |  ${format_file_mb(s.file_size)}", info_style)
             } else {
                 v.text("info", "${base_name(s.path_input)}  |  ${dims}", info_style)
             }
@@ -688,11 +715,15 @@ fn draw_footer(s: AppState, mut v: ui.View<Msg>, p: Palette) {
     let overwrite_label = if s.confirm_overwrite { "Confirm Overwrite?" } else { "Overwrite Original" }
     v.col("footer", ui.Box { w: .Fill, h: .Hug, gap: 6.0 }) { mut v =>
         v.spacer("footer_top_gap", ui.Sizing.Fill, ui.Sizing.Fixed(6.0))
-        if s.dirty {
-            v.text("dirty_badge", "Unsaved changes", badge_style)
+        if s.is_raw {
+            v.text("raw_badge", "RAF preview · read-only EXIF", badge_style)
+        } else {
+            if s.dirty {
+                v.text("dirty_badge", "Unsaved changes", badge_style)
+            }
+            v.button_styled("save_copy", "Save Copy", primary_style, .SaveRequested(.Copy))
+            v.button_styled("overwrite", overwrite_label, secondary_style, .SaveRequested(.Overwrite))
         }
-        v.button_styled("save_copy", "Save Copy", primary_style, .SaveRequested(.Copy))
-        v.button_styled("overwrite", overwrite_label, secondary_style, .SaveRequested(.Overwrite))
         if !s.status.is_empty() {
             v.text("status", s.status, status_style)
         }

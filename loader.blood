@@ -11,6 +11,8 @@ pub struct LoadedImage {
     pub pixels: Vec<u8>
     pub histogram: Histogram
     pub exif: Option<ExifDocument>
+    pub is_raw: bool
+    pub file_size: u64
 }
 
 pub enum LoadOutcome {
@@ -68,11 +70,20 @@ pub fn orient_rgba(move pixels: Vec<u8>, w: u32, h: u32, orientation: u16) -> (V
     (move out, out_w, out_h)
 }
 
-/// Reads and decodes a JPEG, applies EXIF orientation, computes its histogram and parses EXIF.
+/// Reads and decodes a JPEG (or the embedded preview of a Fujifilm RAF), applies
+/// EXIF orientation, computes its histogram and parses EXIF.
 pub fn load_image_file(path: str) -> LoadedImage needs { std.sys.Fs } fails { std.sys.IoError, image.Error } {
     let bytes = std.sys.Fs.read(path)?
-    let decoded = image.decode(bytes.view_of(), image.Caps.default())?
-    let exif = parse_exif_document(path, move bytes) ?? .None
+    let file_size = bytes.len()
+    let is_raw = is_raf_bytes(bytes.view_of())
+    let jpeg_bytes = if is_raw {
+        let .Some(embedded) = raf_embedded_jpeg(bytes.view_of()) else { fail image.Error.Malformed }
+        move embedded
+    } else {
+        move bytes
+    }
+    let decoded = image.decode(jpeg_bytes.view_of(), image.Caps.default())?
+    let exif = parse_exif_document(path, move jpeg_bytes) ?? .None
     let orient: u16 = match exif {
         .Some(d) => d.orientation
         .None => 1u16
@@ -89,22 +100,24 @@ pub fn load_image_file(path: str) -> LoadedImage needs { std.sys.Fs } fails { st
         pixels
         histogram
         exif
+        is_raw
+        file_size
     }
 }
 
-fn is_jpeg_name(name: str) -> bool {
+pub fn is_supported_image_name(name: str) -> bool {
     let low = std.text.ascii_lower_str(name)
-    low.ends_with(".jpg") || low.ends_with(".jpeg")
+    low.ends_with(".jpg") || low.ends_with(".jpeg") || low.ends_with(".raf")
 }
 
-/// Returns sorted JPEG file paths in the same directory as `path`.
+/// Returns sorted JPEG/RAF file paths in the same directory as `path`.
 pub fn sibling_jpegs(path: str) -> Vec<str> needs { std.sys.Fs } {
     let parent = std.path.parent(path) ?? ""
     if parent.is_empty() { return [] }
     let entries = std.sys.Fs.list(parent) ?? return []
     let names: Vec<str> = []
     for entry in entries {
-        if !entry.hidden && is_jpeg_name(entry.name) {
+        if !entry.hidden && is_supported_image_name(entry.name) {
             names.push(entry.name.clone())
         }
     }
@@ -116,7 +129,7 @@ pub fn sibling_jpegs(path: str) -> Vec<str> needs { std.sys.Fs } {
     out
 }
 
-/// Steps to the previous (`delta < 0`) or next (`delta > 0`) sibling JPEG, wrapping around.
+/// Steps to the previous (`delta < 0`) or next (`delta > 0`) sibling image, wrapping around.
 pub fn step_sibling_path(siblings: Vec<str>, current: str, delta: i64) -> Option<str> {
     let n = siblings.len()
     if n < 2u64 { return .None }
@@ -135,7 +148,7 @@ pub fn step_sibling_path(siblings: Vec<str>, current: str, delta: i64) -> Option
 pub fn load_file_safe(path: str) -> LoadOutcome needs { std.sys.Fs } {
     let loaded = try { load_image_file(path)? } catch {
         std.sys.IoError { .. } | image.Error.Malformed | image.Error.Unsupported | image.Error.PixelLimit { .. } => {
-            return .Failed("Could not open or decode this JPEG file.")
+            return .Failed("Could not open or decode this image file.")
         }
     }
     .Loaded(move loaded)
@@ -143,6 +156,12 @@ pub fn load_file_safe(path: str) -> LoadOutcome needs { std.sys.Fs } {
 
 /// Rebuilds the JPEG losslessly and writes either a `_edited` copy or the original path.
 pub fn perform_save(doc: ExifDocument, mode: SaveMode) -> SaveOutcome needs { std.sys.Fs } {
+    if is_supported_image_name(doc.path) {
+        let low = std.text.ascii_lower_str(doc.path)
+        if low.ends_with(".raf") {
+            return .Failed("RAF files are read-only in EXIFUK.")
+        }
+    }
     let path = if mode is .Copy { edited_copy_path(doc.path) } else { doc.path.clone() }
     let bytes = try { document_bytes(doc)? } catch {
         ExifError.NotJpeg | ExifError.NoExif | ExifError.BadTiff | ExifError.BadIfd | ExifError.BadValue
@@ -205,6 +224,62 @@ test "loads the Fujifilm fixture, edits a field and saves an edited copy" {
     }
 }
 
+priv fn loader_test_push_be32(mut v: Vec<u8>, x: u32) {
+    v.push_byte((x >> 24).to_u8())
+    v.push_byte((x >> 16).to_u8())
+    v.push_byte((x >> 8).to_u8())
+    v.push_byte(x.to_u8())
+}
+
+priv fn loader_test_wrap_raf(jpeg: [u8]) -> Vec<u8> {
+    let raf: Vec<u8> = []
+    raf.push_bytes(b"FUJIFILMCCD-RAW ")
+    raf.push_bytes(b"0201")
+    while raf.len() < 0x54u64 { raf.push_byte(0u8) }
+    loader_test_push_be32(mut raf, 0x94u32)
+    loader_test_push_be32(mut raf, jpeg.len().to_u32())
+    loader_test_push_be32(mut raf, 0u32)
+    loader_test_push_be32(mut raf, 0u32)
+    loader_test_push_be32(mut raf, 0u32)
+    loader_test_push_be32(mut raf, 0u32)
+    while raf.len() < 0x94u64 { raf.push_byte(0u8) }
+    raf.push_bytes(jpeg)
+    raf
+}
+
+test "loads a synthetic Fujifilm RAF through its embedded JPEG preview" {
+    provide { std.sys.SystemFs, std.sys.SystemEnv } {
+        let tmp = std.test.TempDir.with_prefix("exifuk_raf")?
+        defer std.test.TempDir.close_quiet(move tmp)
+        let jpg = std.sys.Fs.read("tests/fixtures/fuji_sample.jpg")?
+        let raf = loader_test_wrap_raf(jpg.view_of())
+        let expected_size = raf.len()
+        let src = std.path.join(std.test.TempDir.path(tmp), "XP3C2072.RAF")
+        std.sys.Fs.write(src, raf)?
+        match load_file_safe(src) {
+            .Loaded(loaded) => {
+                assert loaded.is_raw
+                assert loaded.file_size == expected_size
+                assert loaded.width == 64u32 && loaded.height == 48u32
+                assert loaded.histogram.pixels == 3072u64
+                assert loaded.exif is .Some(_)
+            }
+            .Failed(_) => assert false
+        }
+    }
+}
+
+test "perform_save refuses RAF paths" {
+    provide { std.sys.SystemFs } {
+        let doc = empty_exif_document()
+        doc.path = "/photos/XP3C2072.RAF"
+        match perform_save(doc, .Copy) {
+            .Saved(_) => assert false
+            .Failed(message) => assert message == "RAF files are read-only in EXIFUK."
+        }
+    }
+}
+
 pub enum PickerStart {
     Started(std.sys.IoChild)
     Failed(str)
@@ -231,9 +306,9 @@ fn picker_command(current_path: str) -> std.sys.Command needs { std.sys.Env, std
         let cmd = std.sys.command("osascript")
         cmd.args.push("-e")
         if start.is_empty() {
-            cmd.args.push(r#"POSIX path of (choose file of type {"public.jpeg"} with prompt "Open JPEG with EXIFUK")"#)
+            cmd.args.push(r#"POSIX path of (choose file of type {"public.jpeg", "com.fuji.raw-image"} with prompt "Open image with EXIFUK")"#)
         } else {
-            let script = r#"POSIX path of (choose file of type {"public.jpeg"} with prompt "Open JPEG with EXIFUK" default location POSIX file ""#
+            let script = r#"POSIX path of (choose file of type {"public.jpeg", "com.fuji.raw-image"} with prompt "Open image with EXIFUK" default location POSIX file ""#
             script.push(applescript_escape(start))
             script.push(r#"")"#)
             cmd.args.push(script)
@@ -246,7 +321,7 @@ fn picker_command(current_path: str) -> std.sys.Command needs { std.sys.Env, std
         cmd.args.push("-STA")
         cmd.args.push("-Command")
         let script = ""
-        script.push(r"Add-Type -AssemblyName System.Windows.Forms; $d = New-Object System.Windows.Forms.OpenFileDialog; $d.Title = 'Open JPEG with EXIFUK'; $d.Filter = 'JPEG images|*.jpg;*.jpeg;*.JPG;*.JPEG|All files|*.*'; ")
+        script.push(r"Add-Type -AssemblyName System.Windows.Forms; $d = New-Object System.Windows.Forms.OpenFileDialog; $d.Title = 'Open image with EXIFUK'; $d.Filter = 'Fujifilm images|*.jpg;*.jpeg;*.raf;*.JPG;*.JPEG;*.RAF|All files|*.*'; ")
         if !start.is_empty() {
             script.push(r"$d.InitialDirectory = '")
             script.push(powershell_escape(start))
@@ -258,8 +333,8 @@ fn picker_command(current_path: str) -> std.sys.Command needs { std.sys.Env, std
     }
     let cmd = std.sys.command("zenity")
     cmd.args.push("--file-selection")
-    cmd.args.push("--title=Open JPEG with EXIFUK")
-    cmd.args.push("--file-filter=JPEG images | *.jpg *.jpeg *.JPG *.JPEG")
+    cmd.args.push("--title=Open image with EXIFUK")
+    cmd.args.push("--file-filter=Fujifilm images | *.jpg *.jpeg *.raf *.JPG *.JPEG *.RAF")
     cmd.args.push("--file-filter=All files | *")
     if !start.is_empty() {
         if start.ends_with("/") {
@@ -285,7 +360,7 @@ fn first_nonempty_line(raw: str) -> str {
     ""
 }
 
-/// Extracts a JPEG path from clipboard text (plain path or `file://` URI).
+/// Extracts an image path from clipboard text (plain path or `file://` URI).
 pub fn parse_clipboard_path(raw: str) -> Option<str> {
     let line = first_nonempty_line(raw)
     if line.is_empty() { return .None }
@@ -302,8 +377,7 @@ pub fn parse_clipboard_path(raw: str) -> Option<str> {
     } else {
         path
     }
-    let low = std.text.ascii_lower_str(path)
-    if !low.ends_with(".jpg") && !low.ends_with(".jpeg") { return .None }
+    if !is_supported_image_name(path) { return .None }
     .Some(move path)
 }
 
@@ -383,4 +457,14 @@ test "parse_clipboard_path accepts plain paths and file URIs" {
     assert parse_clipboard_path("").is_none()
     assert parse_clipboard_path("file:///tmp/doc.txt").is_none()
     assert parse_clipboard_path("file:///C:/Photos/fuji.jpg") == .Some("C:/Photos/fuji.jpg")
+    assert parse_clipboard_path("/mnt/Photos/XP3C2072.RAF") == .Some("/mnt/Photos/XP3C2072.RAF")
+    assert parse_clipboard_path("file:///mnt/Photos/a.raf") == .Some("/mnt/Photos/a.raf")
+}
+
+test "supported image names include JPEG and Fujifilm RAF" {
+    assert is_supported_image_name("photo.jpg")
+    assert is_supported_image_name("photo.JPEG")
+    assert is_supported_image_name("XP3C2072.RAF")
+    assert is_supported_image_name("capture.raf")
+    assert !is_supported_image_name("doc.txt")
 }

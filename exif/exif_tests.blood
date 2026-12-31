@@ -363,3 +363,73 @@ test "GPS zero-denominator rationals are rejected (empty phone GPS IFD)" {
     }
     assert gps_rational_at(doc, doc.data.view_of(), 0u64) is .None
 }
+
+
+fn push_u32_be(mut v: Vec<u8>, x: u32) {
+    v.push_byte((x >> 24).to_u8())
+    v.push_byte((x >> 16).to_u8())
+    v.push_byte((x >> 8).to_u8())
+    v.push_byte(x.to_u8())
+}
+
+fn patch_u32_be(mut v: Vec<u8>, off: u64, x: u32) {
+    v[off] = (x >> 24).to_u8()
+    v[off + 1] = (x >> 16).to_u8()
+    v[off + 2] = (x >> 8).to_u8()
+    v[off + 3] = x.to_u8()
+}
+
+fn build_test_raf(jpg: [u8]) -> Vec<u8> {
+    let raf: Vec<u8> = []
+    raf.push_bytes(b"FUJIFILMCCD-RAW ")
+    raf.push_bytes(b"0201")
+    while raf.len() < 0x54u64 { raf.push_byte(0u8) }
+    let jpeg_off: u32 = 0x94u32
+    push_u32_be(mut raf, jpeg_off)
+    push_u32_be(mut raf, jpg.len().to_u32())
+    push_u32_be(mut raf, 0u32)
+    push_u32_be(mut raf, 0u32)
+    push_u32_be(mut raf, 0u32)
+    push_u32_be(mut raf, 0u32)
+    while raf.len() < jpeg_off.to_u64() { raf.push_byte(0u8) }
+    raf.push_bytes(jpg)
+    raf
+}
+
+test "RAF container extracts embedded JPEG with EXIF and Fuji recipe" {
+    let jpg = build_fuji_jpeg()
+    let raf = build_test_raf(jpg.view_of())
+    assert is_raf_bytes(raf.view_of())
+    let maybe_embedded = raf_embedded_jpeg(raf.view_of())
+    let .Some(embedded) = maybe_embedded else { assert false; return }
+    assert embedded.len() == jpg.len()
+    let maybe_doc = parse_exif_document("XP3C2072.RAF", move embedded)?
+    let .Some(doc) = maybe_doc else { assert false; return }
+    let film_ok = false
+    for f in doc.fuji {
+        if f.name == "FilmMode" { film_ok = f.value == "Classic Chrome" }
+    }
+    assert film_ok
+}
+
+test "RAF parser rejects malformed headers, offsets and payloads" {
+    let empty: Vec<u8> = []
+    assert !is_raf_bytes(empty.view_of())
+    assert !is_raf_bytes(b"FUJIFILMCCD-RAW ")
+    let jpg = build_fuji_jpeg()
+    let raf = build_test_raf(jpg.view_of())
+    assert raf_embedded_jpeg(raf.view_of()[0u64..0x40u64]).is_none()
+    let bad_magic = build_test_raf(jpg.view_of())
+    bad_magic[0] = 88u8
+    assert !is_raf_bytes(bad_magic.view_of())
+    assert raf_embedded_jpeg(bad_magic.view_of()).is_none()
+    let bad_off = build_test_raf(jpg.view_of())
+    patch_u32_be(mut bad_off, 0x54u64, 999999u32)
+    assert raf_embedded_jpeg(bad_off.view_of()).is_none()
+    let bad_len = build_test_raf(jpg.view_of())
+    patch_u32_be(mut bad_len, 0x58u64, 999999u32)
+    assert raf_embedded_jpeg(bad_len.view_of()).is_none()
+    let bad_soi = build_test_raf(jpg.view_of())
+    bad_soi[0x94u64] = 0u8
+    assert raf_embedded_jpeg(bad_soi.view_of()).is_none()
+}
