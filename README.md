@@ -2,17 +2,19 @@
 
 <h1 align="center">EXIFUK</h1>
 
-<br><br>
+<br>
 
 <img src="assets/icon-256.png" alt="EXIFUK logo" width="128" height="128">
 
-<br><br>
+<br>
 
 <p align="center"><b>v1.1.0</b> · Written in <a href="https://github.com/anomalyco/blood">Blood</a> (<code>v0.0.28</code>).</p>
 
-<br><br>
+<br>
 
 <img src="docs/blood-logo.svg" alt="Blood" width="110">
+
+<br>
 
 </div>
 
