@@ -28,6 +28,8 @@
       <path d="M 120.9 160.0 A 156.0 156.0 0 0 1 391.1 160.0 L 286.0 186.0 L 226.0 186.0 Z" fill="#C97F10" stroke="#14161A" stroke-width="7" stroke-linejoin="round"/>
   <circle cx="256.0" cy="238.0" r="60" fill="#0A0B0D"/>
   <circle cx="256.0" cy="238.0" r="60" fill="none" stroke="#FFCF6E" stroke-opacity="0.35" stroke-width="3"/>
-  <path d="M 330 374 C 336 392 356 410 356 436 C 356 454 346 466 334 466 C 322 466 312 454 312 436 C 312 412 326 398 330 374 Z" fill="url(#blood)" stroke="#6D1010" stroke-width="3"/>
-  <ellipse cx="323" cy="429" rx="5.5" ry="9" fill="#FFD2CC" opacity="0.7" transform="rotate(-18 323 429)"/>
+  <g transform="translate(297.62 275.47) rotate(-48.0)">
+    <path d="M 0 0 C 6 16 27 42 27 70 C 27 86 15 97 0 97 C -15 97 -27 86 -27 70 C -27 42 -6 16 0 0 Z" fill="url(#blood)" stroke="#6D1010" stroke-width="3"/>
+    <ellipse cx="-11" cy="60" rx="6.5" ry="11.5" fill="#FFD2CC" opacity="0.7" transform="rotate(-16 -11 60)"/>
+  </g>
 </svg>
