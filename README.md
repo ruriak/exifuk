@@ -114,13 +114,19 @@ standard EXIF plus a Fujifilm MakerNote, generated for the test suite.
      tone, grain, color chrome, WB, clarity, etc.); **Copy Recipe** copies only
      these recipe fields.
    - **FUJIFILM CAMERA**: read-only device metadata from the MakerNote (focus
-     mode, shutter type, shutter count, quality, serial number, etc.).
+     mode, focus pixel, image stabilization, shutter type, shutter count,
+     quality, serial number, etc.).
+   - **GPS**: read-only latitude, longitude and altitude section when the JPEG
+     carries a GPS IFD.
    - **Rating bar** under the photo: `DEL` marks the photo to delete (blood red) and
      five blood-drop buttons rate it 1–5 with a light-yellow → royal-purple
      gradient; hover shows the hint (`Mark to delete`, `Above average, needs
      editing`, `Good, needs improvements`, `Great shot!`, `Awesome shot!!`,
      `Masterpiece`). Marks are saved in `~/.local/share/exifuk/ratings.json`
      without touching the JPEG; keys `1`–`5` rate and `0` clears.
+   - **Photographer's note** box below the rating bar: click to edit, Enter to
+     save (Esc to cancel); saved in the same local JSON store without touching
+     the JPEG.
 4. Press **Save Copy** for a non-destructive `_edited` copy, or **Overwrite
    Original** to replace the source atomically. The status line reports the result.
 

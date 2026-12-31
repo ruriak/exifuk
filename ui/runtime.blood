@@ -63,7 +63,9 @@ pub fn run_gui(mut state: AppState) -> u8 needs { ui.WindowHost, std.sys.Fs, std
         }
         .None => {}
     }
-    state.ratings = load_ratings()
+    let library = load_library()
+    state.ratings = library.ratings
+    state.notes = library.notes
     let w = ui.Scene.new<Msg>(1280.0, 800.0)
     let empty_ev = ui.engine.HostEvent { kind: 0u32, mods: 0u32, a: 0i32, b: 0i32, t_ns: 0u64 }
     let events = std.buf.filled<ui.engine.HostEvent>(32u64, empty_ev)
@@ -152,7 +154,7 @@ pub fn run_gui(mut state: AppState) -> u8 needs { ui.WindowHost, std.sys.Fs, std
         }
         if state.pending_save_ratings {
             state.pending_save_ratings = false
-            save_ratings(state.ratings)
+            save_library(state.ratings, state.notes)
             w.invalidate()
         }
         let copy_req = std.mem.replace<Option<str>>(mut state.pending_copy, Option<str>.None)

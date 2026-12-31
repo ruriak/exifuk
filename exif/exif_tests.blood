@@ -34,7 +34,7 @@ fn build_fuji_maker() -> Vec<u8> {
     let m: Vec<u8> = []
     m.push_bytes(b"FUJIFILM")
     push_u32_le(mut m, 12u32)
-    push_u16_le(mut m, 14u16)
+    push_u16_le(mut m, 16u16)
     let quality_entry = push_entry(mut m, 0x1000u16, 2u16, 5u32, 0u32)
     let _ = push_entry(mut m, 0x1001u16, 3u16, 1u32, 3u32)
     let _ = push_entry(mut m, 0x1002u16, 3u16, 1u32, 0x100u32)
@@ -49,6 +49,8 @@ fn build_fuji_maker() -> Vec<u8> {
     let _ = push_entry(mut m, 0x1100u16, 3u16, 1u32, 0u32)
     let _ = push_entry(mut m, 0x1446u16, 3u16, 1u32, 0x00F0u32)
     let _ = push_entry(mut m, 0x4100u16, 3u16, 1u32, 0u32)
+    let _ = push_entry(mut m, 0x1422u16, 3u16, 1u32, 0u32)
+    let _ = push_entry(mut m, 0x1023u16, 3u16, 2u32, 3121u32 | (1427u32 << 16))
     push_u32_le(mut m, 0u32)
     let data_off = m.len().to_u32()
     patch_u32_le(mut m, quality_entry + 8u64, data_off)
@@ -61,11 +63,12 @@ fn build_tiff() -> Vec<u8> {
     t.push_bytes(b"II")
     push_u16_le(mut t, 42u16)
     push_u32_le(mut t, 8u32)
-    push_u16_le(mut t, 4u16)
+    push_u16_le(mut t, 5u16)
     let make_pos = push_entry(mut t, 0x010Fu16, 2u16, 9u32, 0u32)
     let model_pos = push_entry(mut t, 0x0110u16, 2u16, 5u32, 0u32)
     let _ = push_entry(mut t, 0x0112u16, 3u16, 1u32, 1u32)
     let exif_ptr_pos = push_entry(mut t, 0x8769u16, 4u16, 1u32, 0u32)
+    let gps_ptr_pos = push_entry(mut t, 0x8825u16, 4u16, 1u32, 0u32)
     push_u32_le(mut t, 0u32)
 
     let make_off = t.len().to_u32()
@@ -134,6 +137,32 @@ fn build_tiff() -> Vec<u8> {
     let off = t.len().to_u32()
     patch_u32_le(mut t, comment_entry + 8u64, off)
     t.push_bytes(b"ASCII\x00\x00\x00Hello\x00")
+
+    // GPS IFD: Latitude 31 deg 46' 12.34" N, Longitude 35 deg 13' 56.78" E
+    let gps_off = t.len().to_u32()
+    patch_u32_le(mut t, gps_ptr_pos + 8u64, gps_off)
+    push_u16_le(mut t, 4u16)
+    let _ = push_entry(mut t, 0x0001u16, 2u16, 2u32, 0x4Eu32)
+    let lat_entry = push_entry(mut t, 0x0002u16, 5u16, 3u32, 0u32)
+    let _ = push_entry(mut t, 0x0003u16, 2u16, 2u32, 0x45u32)
+    let lon_entry = push_entry(mut t, 0x0004u16, 5u16, 3u32, 0u32)
+    push_u32_le(mut t, 0u32)
+    let off = t.len().to_u32()
+    patch_u32_le(mut t, lat_entry + 8u64, off)
+    push_u32_le(mut t, 31u32)
+    push_u32_le(mut t, 1u32)
+    push_u32_le(mut t, 46u32)
+    push_u32_le(mut t, 1u32)
+    push_u32_le(mut t, 1234u32)
+    push_u32_le(mut t, 100u32)
+    let off = t.len().to_u32()
+    patch_u32_le(mut t, lon_entry + 8u64, off)
+    push_u32_le(mut t, 35u32)
+    push_u32_le(mut t, 1u32)
+    push_u32_le(mut t, 13u32)
+    push_u32_le(mut t, 1u32)
+    push_u32_le(mut t, 5678u32)
+    push_u32_le(mut t, 100u32)
     t
 }
 
@@ -296,4 +325,29 @@ test "format_fuji_recipe only includes recipe fields up to Clarity" {
     assert is_recipe_field("Clarity")
     assert !is_recipe_field("FocusMode")
     assert !is_recipe_field("ShutterType")
+}
+
+test "GPS IFD decodes latitude and longitude" {
+    let jpg = build_fuji_jpeg()
+    let maybe_doc = parse_exif_document("test.jpg", move jpg)?
+    let .Some(doc) = maybe_doc else { assert false; return }
+    assert doc.gps.len() == 2u64
+    assert doc.gps[0].label == "Latitude"
+    assert doc.gps[0].value == "31 deg 46' 12.34 N"
+    assert doc.gps[1].label == "Longitude"
+    assert doc.gps[1].value == "35 deg 13' 56.78 E"
+}
+
+test "extended camera MakerNote tags decode focus pixel and stabilization" {
+    let jpg = build_fuji_jpeg()
+    let maybe_doc = parse_exif_document("test.jpg", move jpg)?
+    let .Some(doc) = maybe_doc else { assert false; return }
+    let focus_pixel = ""
+    let stabil = ""
+    for f in doc.fuji {
+        if f.name == "FocusPixel" { focus_pixel = f.value.clone() }
+        if f.name == "ImageStabilization" { stabil = f.value.clone() }
+    }
+    assert focus_pixel == "3121, 1427"
+    assert stabil == "None"
 }

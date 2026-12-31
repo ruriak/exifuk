@@ -129,6 +129,16 @@ pub fn draw_metadata_list(s: AppState, mut v: ui.View<Msg>, p: Palette) {
                 }
                 v.spacer("fuji_cam_section_gap", ui.Sizing.Fill, ui.Sizing.Fixed(12.0))
             }
+            if s.doc.gps.len() > 0u64 {
+                v.text("gps_head", "GPS", section_style)
+                for i in 0u64..s.doc.gps.len() {
+                    draw_gps_row(s, mut v, i, p)
+                    if i + 1u64 < s.doc.gps.len() {
+                        v.rect("gps_divider_${i}", ui.Box { w: .Fill, h: .Fixed(1.0), style: divider_style })
+                    }
+                }
+                v.spacer("gps_section_gap", ui.Sizing.Fill, ui.Sizing.Fixed(12.0))
+            }
             v.spacer("meta_end_gap", ui.Sizing.Fill, ui.Sizing.Fixed(8.0))
         }
     })
@@ -275,5 +285,34 @@ fn draw_fuji_row(s: AppState, mut v: ui.View<Msg>, i: u64, p: Palette) {
     }) { mut v =>
         v.text_box("label", s.doc.fuji[i].label, ui.Sizing.Fixed(150.0), ui.Sizing.Hug, label_style)
         v.text_box("value", s.doc.fuji[i].value, ui.Sizing.Fill, ui.Sizing.Hug, value_style)
+    }
+}
+
+fn draw_gps_row(s: AppState, mut v: ui.View<Msg>, i: u64, p: Palette) {
+    let row_style = v.style(ui.Style {
+        bg: .Some(p.panel)
+        radius: 5.0
+        pad: ui.Insets.xy(6.0, 4.0)
+        ..ui.Style.plain()
+    })
+    let label_style = v.style(ui.Style {
+        font: font(11.0, ui.FACE_MEDIUM)
+        color: .Some(p.muted)
+        ..ui.Style.plain()
+    })
+    let value_style = v.style(ui.Style {
+        font: font(12.0, ui.FACE_REGULAR)
+        color: .Some(p.text)
+        ..ui.Style.plain()
+    })
+    v.row_at("gps_row", i, ui.Box {
+        w: .Fill
+        h: .Hug
+        gap: 6.0
+        align: .Center
+        style: row_style
+    }) { mut v =>
+        v.text_box("label", s.doc.gps[i].label, ui.Sizing.Fixed(150.0), ui.Sizing.Hug, label_style)
+        v.text_box("value", s.doc.gps[i].value, ui.Sizing.Fill, ui.Sizing.Hug, value_style)
     }
 }

@@ -14,11 +14,17 @@ pub enum PhotoMark {
 pub struct RatingEntry {
     pub path: str
     pub value: i32
+    pub note: str = ""
 }
 
 @derive(std.Json)
 pub struct RatingStore {
     pub ratings: Vec<RatingEntry>
+}
+
+pub struct LibraryData {
+    pub ratings: Map<str, i32>
+    pub notes: Map<str, str>
 }
 
 pub fn rating_hint(level: u8) -> str {
@@ -228,24 +234,30 @@ pub fn ratings_store_path() -> str needs { std.sys.Env } {
     std.path.join(home, ".local/share/exifuk/ratings.json")
 }
 
-pub fn load_ratings() -> Map<str, i32> needs { std.sys.Fs, std.sys.Env } {
-    let map: Map<str, i32> = Map.new<str, i32>()
+pub fn load_library() -> LibraryData needs { std.sys.Fs, std.sys.Env } {
+    let ratings: Map<str, i32> = Map.new<str, i32>()
+    let notes: Map<str, str> = Map.new<str, str>()
     let path = ratings_store_path()
-    if path.is_empty() { return map }
-    if !(std.sys.Fs.exists(path) ?? false) { return map }
+    if path.is_empty() { return LibraryData { ratings, notes } }
+    if !(std.sys.Fs.exists(path) ?? false) { return LibraryData { ratings, notes } }
     let text = try { std.sys.Fs.read_text(path)? } catch {
-        std.sys.IoError { .. } | std.Malformed { .. } => return map
+        std.sys.IoError { .. } | std.Malformed { .. } => return LibraryData { ratings, notes }
     }
     let store = try { std.json.decode<RatingStore>(text)? } catch {
-        std.json.Bad { .. } => return map
+        std.json.Bad { .. } => return LibraryData { ratings, notes }
     }
     for e in store.ratings {
-        map.insert(e.path.clone(), e.value)
+        if e.value != 0i32 {
+            ratings.insert(e.path.clone(), e.value)
+        }
+        if !e.note.is_empty() {
+            notes.insert(e.path.clone(), e.note.clone())
+        }
     }
-    map
+    LibraryData { ratings, notes }
 }
 
-pub fn save_ratings(ratings: Map<str, i32>) needs { std.sys.Fs, std.sys.Env } {
+pub fn save_library(ratings: Map<str, i32>, notes: Map<str, str>) needs { std.sys.Fs, std.sys.Env } {
     let path = ratings_store_path()
     if path.is_empty() { return }
     let dir = std.path.parent(path) ?? ""
@@ -257,8 +269,18 @@ pub fn save_ratings(ratings: Map<str, i32>) needs { std.sys.Fs, std.sys.Env } {
     }
     let entries: Vec<RatingEntry> = []
     for k in ratings.keys_view() {
-        if ratings.lookup(k.clone()) is .Some(v) {
-            entries.push(RatingEntry { path: k.clone(), value: v })
+        let value = ratings.lookup(k.clone()) ?? 0i32
+        let note = notes.lookup(k.clone()) ?? ""
+        if value != 0i32 || !note.is_empty() {
+            entries.push(RatingEntry { path: k.clone(), value, note })
+        }
+    }
+    for k in notes.keys_view() {
+        if ratings.lookup(k.clone()) is .None {
+            let note = notes.lookup(k.clone()) ?? ""
+            if !note.is_empty() {
+                entries.push(RatingEntry { path: k.clone(), value: 0i32, note })
+            }
         }
     }
     let text = std.json.encode(RatingStore { ratings: entries })
@@ -267,4 +289,87 @@ pub fn save_ratings(ratings: Map<str, i32>) needs { std.sys.Fs, std.sys.Env } {
         std.sys.IoError { .. } => return
     }
     let _ = written
+}
+
+pub fn note_field_id() -> ui.Id {
+    ui.key("root")
+        .child("main")
+        .child("image_pane")
+        .child("photo_note")
+        .child("note_edit_row")
+        .child("note_field")
+}
+
+pub fn draw_photo_note(s: AppState, mut v: ui.View<Msg>, p: Palette) {
+    let box_style = v.style(ui.Style {
+        bg: .Some(p.surface)
+        hover_bg: .Some(p.surface_hover)
+        border_w: 1.0
+        border: .Some(p.border)
+        radius: 6.0
+        pad: ui.Insets.xy(10.0, 7.0)
+        ..ui.Style.plain()
+    })
+    let note_style = v.style(ui.Style {
+        font: font(12.0, ui.FACE_REGULAR)
+        color: .Some(p.text)
+        ..ui.Style.plain()
+    })
+    let placeholder_style = v.style(ui.Style {
+        font: font(12.0, ui.FACE_REGULAR)
+        color: .Some(p.muted)
+        ..ui.Style.plain()
+    })
+    let field_style = v.style(ui.Style {
+        bg: .Some(p.bg)
+        color: .Some(p.text)
+        radius: 5.0
+        pad: ui.Insets.xy(8.0, 4.0)
+        font: font(12.0, ui.FACE_REGULAR)
+        ..ui.Style.plain()
+    })
+    let compact_style = v.style(ui.Style {
+        bg: .Some(p.surface)
+        hover_bg: .Some(p.surface_hover)
+        pressed_bg: .Some(p.border)
+        color: .Some(p.text)
+        radius: 5.0
+        pad: ui.Insets.xy(7.0, 3.0)
+        font: font(11.0, ui.FACE_MEDIUM)
+        ..ui.Style.plain()
+    })
+    let apply_style = v.style(ui.Style {
+        bg: .Some(p.accent)
+        hover_bg: .Some(p.accent)
+        pressed_bg: .Some(p.accent)
+        color: .Some(p.accent_ink)
+        radius: 5.0
+        pad: ui.Insets.xy(7.0, 3.0)
+        font: font(12.0, ui.FACE_BOLD)
+        ..ui.Style.plain()
+    })
+    v.col("photo_note", ui.Box {
+        w: .Fill
+        max_w: 480.0
+        h: .Hug
+        gap: 6.0
+        style: box_style
+    }) { mut v =>
+        if s.editing_note {
+            v.row("note_edit_row", ui.Box { w: .Fill, h: .Hug, gap: 6.0, align: .Center }) { mut v =>
+                v.field("note_field", "", s.note_buffer, ui.FieldSpec { w: .Fill, h: ui.Sizing.Fixed(26.0), style: field_style }, { move value => Msg.NoteChanged(value) })
+                v.on_key(ui.KeyIn.Enter, ui.Mods {}, .CommitNote)
+                v.on_key(ui.KeyIn.Escape, ui.Mods {}, .CancelNote)
+                v.button_styled("note_save", "+", apply_style, .CommitNote)
+                v.button_styled("note_cancel", "x", compact_style, .CancelNote)
+            }
+        } else {
+            v.on_click(.StartNoteEdit)
+            if s.note.is_empty() {
+                v.text("note_text", "Add photographer's note...", placeholder_style)
+            } else {
+                v.text("note_text", s.note, note_style)
+            }
+        }
+    }
 }

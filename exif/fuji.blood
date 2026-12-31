@@ -162,6 +162,16 @@ fn fmt_flicker_reduction(v: u16) -> str {
 
 fn fmt_faces(v: u16) -> str { "${v}" }
 
+fn fmt_stabilization(v: u16) -> str {
+    match v {
+        0u16 => "None"
+        1u16 => "Optical"
+        2u16 => "Sensor Shift"
+        3u16 => "Optical + Sensor Shift"
+        _ => hex_u32(v.to_u32())
+    }
+}
+
 fn fmt_sharpness(v: u16) -> str {
     match v {
         0x00 => "-4 (Softest)"
@@ -421,6 +431,14 @@ pub fn fuji_fields(maker: [u8]) -> Vec<FujiField> {
     push_fuji_i32(mut fields, entries, 0x100Fu16, "Clarity", "Clarity", fmt_clarity)
     push_fuji_u16(mut fields, entries, 0x1021u16, "FocusMode", "Focus Mode", fmt_focus_mode)
     push_fuji_u16(mut fields, entries, 0x1022u16, "AFMode", "AF Mode", fmt_af_mode)
+    if fuji_raw(entries, 0x1023u16) is .Some(raw) {
+        if raw.len() >= 4u64 {
+            let fx = fuji_le16(raw.view_of(), 0u64) ?? 0u16
+            let fy = fuji_le16(raw.view_of(), 2u64) ?? 0u16
+            fields.push(FujiField { name: "FocusPixel", label: "Focus Pixel", value: "${fx}, ${fy}" })
+        }
+    }
+    push_fuji_u16(mut fields, entries, 0x1422u16, "ImageStabilization", "Image Stabilization", fmt_stabilization)
     push_fuji_u16(mut fields, entries, 0x1050u16, "ShutterType", "Shutter Type", fmt_shutter_type)
     if fuji_u32(entries, 0x1045u16) is .Some(v) {
         let label = if v == 0 { "Off" } else if v == 1 { "On" } else { "Unknown" }

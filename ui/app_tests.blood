@@ -488,3 +488,72 @@ test "FUJIFILM CAMERA section renders device metadata separately from the recipe
         assert w.rect_of(meta.child("fuji_cam_section_gap")).is_some()
     }
 }
+
+test "photographer's note can be edited, saved and rendered under the rating bar" {
+    provide { std.sys.SystemFs, std.sys.SystemEnv } {
+        let loaded = load_image_file("tests/fixtures/fuji_sample.jpg")?
+        let s = initial_state()
+        apply_loaded(mut s, move loaded)
+        let .Some(slot) = ui.ExternalSlot.new(5u32) else { assert false; return }
+        s.image_id = ui.ImageId.external(slot)
+        let w = ui.Scene.open<Msg>(512u64, 1280.0, 800.0)
+        let sh = ui.FakeShell {}
+        let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
+        let pane = ui.key("root").child("main").child("image_pane")
+        assert w.rect_of(pane.child("photo_note")).is_some()
+        assert w.rect_of(pane.child("photo_note").child("note_text")).is_some()
+        w.input_with(mut s, ui.Input.Activate { id: pane.child("photo_note") }, draw, on_msg)
+        assert s.editing_note
+        let _ = on_msg(mut s, Msg.NoteChanged("Golden hour reflection"), ui.Cmds.new<Msg>())
+        let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
+        w.input_with(mut s, ui.Input.Focus { id: note_field_id() }, draw, on_msg)
+        w.input_with(mut s, ui.Input.Key { key: ui.KeyIn.Enter }, draw, on_msg)
+        assert !s.editing_note
+        assert s.note == "Golden hour reflection"
+        if s.notes.lookup(s.path_input.clone()) is .Some(v) {
+            assert v == "Golden hour reflection"
+        } else {
+            assert false
+        }
+        assert s.pending_save_ratings
+        let _ = on_msg(mut s, Msg.StartNoteEdit, ui.Cmds.new<Msg>())
+        let _ = on_msg(mut s, Msg.CancelNote, ui.Cmds.new<Msg>())
+        assert !s.editing_note
+        assert s.note == "Golden hour reflection"
+    }
+}
+
+test "RatingStore JSON roundtrips notes and accepts legacy entries without note" {
+    let store = RatingStore {
+        ratings: [
+            RatingEntry { path: "/a.jpg", value: 5i32, note: "Great light" }
+        ]
+    }
+    let text = std.json.encode(store)
+    let back = std.json.decode<RatingStore>(text)?
+    assert back.ratings.len() == 1u64
+    assert back.ratings[0].note == "Great light"
+    assert back.ratings[0].value == 5i32
+    let old = "{\"ratings\":[{\"path\":\"/b.jpg\",\"value\":-1}]}"
+    let legacy = std.json.decode<RatingStore>(old)?
+    assert legacy.ratings.len() == 1u64
+    assert legacy.ratings[0].note == ""
+    assert legacy.ratings[0].value == -1i32
+}
+
+test "GPS section renders when the document has GPS fields" {
+    provide { std.sys.SystemFs, std.sys.SystemEnv } {
+        let loaded = load_image_file("tests/fixtures/fuji_sample.jpg")?
+        let s = initial_state()
+        apply_loaded(mut s, move loaded)
+        s.doc.gps.push(GpsField { label: "Latitude", value: "31 deg 46' 12.34 N" })
+        s.doc.gps.push(GpsField { label: "Longitude", value: "35 deg 13' 56.78 E" })
+        let w = ui.Scene.open<Msg>(512u64, 1280.0, 800.0)
+        let sh = ui.FakeShell {}
+        let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
+        let meta = ui.key("root").child("main").child("side_pane").child("meta")
+        assert w.rect_of(meta.child("gps_head")).is_some()
+        assert w.rect_of(meta.child("gps_row").index(0u64)).is_some()
+        assert w.rect_of(meta.child("gps_divider_0")).is_some()
+    }
+}

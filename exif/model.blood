@@ -39,12 +39,18 @@ pub struct ExifField {
     pub dirty: bool
 }
 
+pub struct GpsField {
+    pub label: str
+    pub value: str
+}
+
 pub struct ExifDocument {
     pub path: str
     pub file_size: u64
     pub orientation: u16
     pub fields: Vec<ExifField>
     pub fuji: Vec<FujiField>
+    pub gps: Vec<GpsField>
     pub dirty: bool
     priv tiff: TiffImage
     priv segment: ExifSegment
@@ -354,6 +360,61 @@ fn format_field_value(doc: TiffImage, entry: TagRef, fmt: FieldFormat) -> Option
     }
 }
 
+fn gps_rational_at(doc: TiffImage, bytes: [u8], at: u64) -> Option<Rational> {
+    let num = tiff_read_u32(bytes, at, doc.endian) ?? return .None
+    let den = tiff_read_u32(bytes, at + 4u64, doc.endian) ?? return .None
+    .Some(Rational { num: num.to_i64(), den: den.to_i64() })
+}
+
+fn format_gps_coord(doc: TiffImage, entry: TagRef) -> Option<str> {
+    let bytes = tiff_read_entry_bytes(doc, entry) ?? return .None
+    if bytes.len() < 24u64 { return .None }
+    let d = gps_rational_at(doc, bytes.view_of(), 0u64) ?? return .None
+    let m = gps_rational_at(doc, bytes.view_of(), 8u64) ?? return .None
+    let s = gps_rational_at(doc, bytes.view_of(), 16u64) ?? return .None
+    let deg = format_decimal(d.num, d.den, 0u32, false)
+    let min = format_decimal(m.num, m.den, 0u32, false)
+    let sec = format_decimal(s.num, s.den, 2u32, true)
+    .Some("${deg} deg ${min}' ${sec}")
+}
+
+fn gps_value_with_ref(doc: TiffImage, coord_tag: u16, ref_tag: u16) -> Option<str> {
+    let entry = tiff_find(doc, doc.gps_off, coord_tag, .Gps) ?? return .None
+    let coord = format_gps_coord(doc, entry) ?? return .None
+    let ref_entry = tiff_find(doc, doc.gps_off, ref_tag, .Gps)
+    if ref_entry is .Some(re) {
+        let r = tiff_ascii(doc, re) ?? ""
+        if !r.is_empty() { return .Some("${coord} ${r}") }
+    }
+    .Some(move coord)
+}
+
+fn parse_gps_fields(doc: TiffImage) -> Vec<GpsField> {
+    let out: Vec<GpsField> = []
+    if doc.gps_off == 0u64 { return out }
+    if gps_value_with_ref(doc, 0x0002u16, 0x0001u16) is .Some(lat) {
+        out.push(GpsField { label: "Latitude", value: lat })
+    }
+    if gps_value_with_ref(doc, 0x0004u16, 0x0003u16) is .Some(lon) {
+        out.push(GpsField { label: "Longitude", value: lon })
+    }
+    if tiff_find(doc, doc.gps_off, 0x0006u16, .Gps) is .Some(alt_entry) {
+        if tiff_scalar_rational(doc, alt_entry) is .Some(r) {
+            let alt = format_decimal(r.num, r.den, 1u32, true)
+            let below = match tiff_find(doc, doc.gps_off, 0x0005u16, .Gps) {
+                .Some(re) => (tiff_scalar_u32(doc, re) ?? 0u32) == 1u32
+                .None => false
+            }
+            if below {
+                out.push(GpsField { label: "Altitude", value: "-${alt} m" })
+            } else {
+                out.push(GpsField { label: "Altitude", value: "${alt} m" })
+            }
+        }
+    }
+    out
+}
+
 /// Builds the standard + Fujifilm field document from raw JPEG bytes.
 pub fn parse_exif_document(path: str, move original: Vec<u8>) -> Option<ExifDocument> fails { ExifError } {
     let .Some(pair) = jpeg_tiff_bytes(original) else { return .None }
@@ -369,6 +430,7 @@ pub fn parse_exif_document(path: str, move original: Vec<u8>) -> Option<ExifDocu
         let entry_opt: Option<TagRef> = match def.ifd {
             .Ifd0 => tiff_find(tiff, tiff.ifd0_off, def.tag, .Ifd0)
             .Exif => if tiff.exif_off != 0u64 { tiff_find(tiff, tiff.exif_off, def.tag, .Exif) } else { .None }
+            .Gps => .None
         }
         let .Some(entry) = entry_opt else { continue }
         let .Some(value) = format_field_value(tiff, entry, def.format) else { continue }
@@ -382,6 +444,7 @@ pub fn parse_exif_document(path: str, move original: Vec<u8>) -> Option<ExifDocu
             if maker.len() > 0 { fuji = fuji_fields(maker.view_of()) }
         }
     }
+    let gps = parse_gps_fields(tiff)
     let size = original.len()
     .Some(ExifDocument {
         path: path.clone()
@@ -389,6 +452,7 @@ pub fn parse_exif_document(path: str, move original: Vec<u8>) -> Option<ExifDocu
         orientation
         fields
         fuji
+        gps
         dirty: false
         tiff
         segment: seg
@@ -702,12 +766,14 @@ pub fn empty_exif_document() -> ExifDocument {
         orientation: 1u16
         fields: []
         fuji: []
+        gps: []
         dirty: false
         tiff: TiffImage {
             endian: Endian.Little
             data: []
             ifd0_off: 0u64
             exif_off: 0u64
+            gps_off: 0u64
         }
         segment: ExifSegment { seg_start: 0u64, seg_end: 0u64, payload_start: 0u64, payload_end: 0u64 }
         original: []
