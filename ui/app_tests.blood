@@ -412,3 +412,60 @@ test "PasteOpen queues clipboard handling and clears overwrite confirm" {
     assert s.pending_paste
     assert !s.confirm_overwrite
 }
+
+test "photo marks toggle delete and ratings exclusively and expose US English hints" {
+    let s = initial_state()
+    s.path_input = "/photos/a.jpg"
+    let _ = on_msg(mut s, Msg.ToggleDelete, ui.Cmds.new<Msg>())
+    assert s.mark is .Delete
+    if s.ratings.lookup("/photos/a.jpg") is .Some(v) {
+        assert v == -1i32
+    } else {
+        assert false
+    }
+    assert s.pending_save_ratings
+    let _ = on_msg(mut s, Msg.ToggleRating(4u8), ui.Cmds.new<Msg>())
+    if s.mark is .Rated(level) {
+        assert level == 4u8
+    } else {
+        assert false
+    }
+    if s.ratings.lookup("/photos/a.jpg") is .Some(v) {
+        assert v == 4i32
+    } else {
+        assert false
+    }
+    let _ = on_msg(mut s, Msg.ToggleRating(4u8), ui.Cmds.new<Msg>())
+    assert s.mark is .None
+    assert mark_hint(.Delete) == "Marked to delete"
+    assert rating_hint(1u8) == "Above average, needs editing"
+    assert rating_hint(2u8) == "Good, needs improvements"
+    assert rating_hint(3u8) == "Great shot!"
+    assert rating_hint(4u8) == "Awesome shot!!"
+    assert rating_hint(5u8) == "Masterpiece"
+    let _ = on_msg(mut s, Msg.ClearMark, ui.Cmds.new<Msg>())
+    assert s.mark is .None
+}
+
+test "draw renders the rating bar and blood drops under the image caption" {
+    provide { std.sys.SystemFs, std.sys.SystemEnv } {
+        let loaded = load_image_file("tests/fixtures/fuji_sample.jpg")?
+        let s = initial_state()
+        apply_loaded(mut s, move loaded)
+        let .Some(slot) = ui.ExternalSlot.new(4u32) else { assert false; return }
+        s.image_id = ui.ImageId.external(slot)
+        s.mark = .Rated(3u8)
+        let w = ui.Scene.open<Msg>(512u64, 1280.0, 800.0)
+        let sh = ui.FakeShell {}
+        let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
+        let pane = ui.key("root").child("main").child("image_pane")
+        assert w.rect_of(pane.child("rating_bar")).is_some()
+        let bar = pane.child("rating_bar")
+        assert w.rect_of(bar.child("mark_del")).is_some()
+        for level in 1u8..6u8 {
+            assert w.rect_of(bar.child("drop_${level}")).is_some()
+        }
+        assert w.rect_of(pane.child("mark_hint")).is_some()
+        assert drop_color(1u8) != drop_color(5u8)
+    }
+}

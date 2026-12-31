@@ -1,0 +1,275 @@
+namespace exifuk
+
+// Photo favouriting and delete-marking: compact blood-drop rating bar drawn
+// below the image caption, persisted in ~/.local/share/exifuk/ratings.json.
+
+@derive(Copy, Eq, Show)
+pub enum PhotoMark {
+    None
+    Delete
+    Rated(u8)
+}
+
+@derive(std.Json)
+pub struct RatingEntry {
+    pub path: str
+    pub value: i32
+}
+
+@derive(std.Json)
+pub struct RatingStore {
+    pub ratings: Vec<RatingEntry>
+}
+
+pub fn rating_hint(level: u8) -> str {
+    match level {
+        1u8 => "Above average, needs editing"
+        2u8 => "Good, needs improvements"
+        3u8 => "Great shot!"
+        4u8 => "Awesome shot!!"
+        5u8 => "Masterpiece"
+        _ => ""
+    }
+}
+
+pub fn mark_hint(mark: PhotoMark) -> str {
+    match mark {
+        .Delete => "Marked to delete"
+        .Rated(level) => rating_hint(level)
+        .None => ""
+    }
+}
+
+pub fn mark_from_value(value: i32) -> PhotoMark {
+    if value == -1i32 { return .Delete }
+    if value >= 1i32 && value <= 5i32 { return .Rated(value.to_u8()) }
+    .None
+}
+
+pub fn mark_to_value(mark: PhotoMark) -> i32 {
+    match mark {
+        .Delete => -1i32
+        .Rated(level) => level.to_i32()
+        .None => 0i32
+    }
+}
+
+pub fn drop_color(level: u8) -> ui.Color {
+    match level {
+        1u8 => ui.Color.srgb(246u8, 229u8, 141u8, 1.0)
+        2u8 => ui.Color.srgb(245u8, 166u8, 35u8, 1.0)
+        3u8 => ui.Color.srgb(232u8, 93u8, 117u8, 1.0)
+        4u8 => ui.Color.srgb(184u8, 69u8, 146u8, 1.0)
+        _ => ui.Color.srgb(123u8, 63u8, 160u8, 1.0)
+    }
+}
+
+fn drop_ink(level: u8) -> ui.Color {
+    if level <= 2u8 {
+        ui.Color.srgb(26u8, 20u8, 8u8, 1.0)
+    } else {
+        ui.Color.srgb(250u8, 247u8, 255u8, 1.0)
+    }
+}
+
+fn blood_red() -> ui.Color {
+    ui.Color.srgb(200u8, 35u8, 35u8, 1.0)
+}
+
+fn drop_points() -> [ui.canvas.Pt; 13] {
+    [
+        ui.canvas.Pt.new(12.0, 2.0),
+        ui.canvas.Pt.new(18.96, 12.12),
+        ui.canvas.Pt.new(20.37, 15.52),
+        ui.canvas.Pt.new(20.21, 19.20),
+        ui.canvas.Pt.new(18.51, 22.46),
+        ui.canvas.Pt.new(15.59, 24.70),
+        ui.canvas.Pt.new(12.0, 25.5),
+        ui.canvas.Pt.new(8.41, 24.70),
+        ui.canvas.Pt.new(5.49, 22.46),
+        ui.canvas.Pt.new(3.79, 19.20),
+        ui.canvas.Pt.new(3.63, 15.52),
+        ui.canvas.Pt.new(5.04, 12.12),
+        ui.canvas.Pt.new(12.0, 2.0),
+    ]
+}
+
+fn paint_drop_shape(mut c: ui.canvas.Ctx, fill: ui.Color, stroke: ui.Color, stroke_w: f32, filled: bool) {
+    let pts = drop_points()
+    let center = ui.canvas.Pt.new(12.0, 17.0)
+    if filled {
+        for i in 0u64..12u64 {
+            c.tri_solid(center, pts[i], pts[i + 1u64], fill, 0u32)
+        }
+    }
+    let st = ui.canvas.StrokeStyle.plain(stroke)
+    st.width = stroke_w
+    for i in 0u64..11u64 {
+        c.line(pts[i], pts[i + 1u64], st)
+    }
+    c.line(pts[11], pts[0], st)
+}
+
+priv fn paint_drop(mut c: ui.canvas.Ctx, filled: bool, fill: ui.Color, stroke: ui.Color) {
+    paint_drop_shape(mut c, fill, stroke, 1.2, filled)
+}
+
+fn draw_drop_button(s: AppState, mut v: ui.View<Msg>, level: u8, p: Palette, boxed_id: ui.Id) {
+    let active_mark = match s.mark {
+        .Rated(max_level) => max_level,
+        _ => 0u8
+    }
+    let filled = level <= active_mark
+    let hovered = v.is_hovered(boxed_id)
+    let fill = if filled { drop_color(level) } else { p.surface }
+    let stroke = if hovered {
+        p.text
+    } else if filled {
+        ui.Color.srgb(255u8, 255u8, 255u8, 0.35)
+    } else {
+        p.border
+    }
+    let num_ink = if filled { drop_ink(level) } else { p.muted }
+    let num_style = v.style(ui.Style {
+        font: font(10.5, ui.FACE_BOLD)
+        color: .Some(num_ink)
+        text_align: .Some(ui.TextAlign.Center)
+        ..ui.Style.plain()
+    })
+    let key = "drop_${level}"
+    let label_key = "drop_num_${level}"
+    v.stack(key, ui.Box { w: .Fixed(24.0), h: .Fixed(28.0) }) { mut v =>
+        v.canvas("drop_shape", ui.Size { w: 24.0, h: 28.0 }, |mut c, _| {
+            paint_drop(mut c, filled, fill, stroke)
+        })
+        v.col("drop_num_box", ui.Box {
+            w: .Fill
+            h: .Fill
+            align: .Center
+            justify: .Center
+            pad: ui.Insets { left: 0.0, top: 8.0, right: 0.0, bottom: 0.0, specified: true }
+        }) { mut v =>
+            v.text_box(label_key, "${level}", ui.Sizing.Hug, ui.Sizing.Hug, num_style)
+        }
+    }
+}
+
+fn rating_bar_id(child: str) -> ui.Id {
+    ui.key("root")
+        .child("main")
+        .child("image_pane")
+        .child("rating_bar")
+        .child(child)
+}
+
+pub fn draw_rating_bar(s: AppState, mut v: ui.View<Msg>, p: Palette) {
+    let del_active = s.mark is .Delete
+    let del_style = v.style(ui.Style {
+        bg: .Some(if del_active { blood_red() } else { p.surface })
+        hover_bg: .Some(if del_active { blood_red() } else { p.surface_hover })
+        pressed_bg: .Some(if del_active { blood_red() } else { p.border })
+        border_w: 1.0
+        border: .Some(if del_active { blood_red() } else { p.border })
+        color: .Some(if del_active { ui.Color.srgb(255u8, 255u8, 255u8, 1.0) } else { p.muted })
+        radius: 5.0
+        pad: ui.Insets.xy(8.0, 4.0)
+        font: font(10.5, ui.FACE_SEMIBOLD)
+        ..ui.Style.plain()
+    })
+    let hint_style = v.style(ui.Style {
+        font: font(11.0, ui.FACE_REGULAR)
+        color: .Some(p.muted)
+        text_align: .Some(ui.TextAlign.Center)
+        ..ui.Style.plain()
+    })
+    v.row("rating_bar", ui.Box { w: .Fill, h: .Hug, gap: 6.0, align: .Center, justify: .Center }) { mut v =>
+        v.button_styled("mark_del", "DEL", del_style, .ToggleDelete)
+        for level in 1u8..6u8 {
+            let id = rating_bar_id("drop_${level}")
+            draw_drop_button(s, mut v, level, p, id)
+            v.on_click(.ToggleRating(level))
+        }
+    }
+    let hovered_del = v.is_hovered(rating_bar_id("mark_del"))
+    let hovered_level: u8 = 0u8
+    for level in 1u8..6u8 {
+        if v.is_hovered(rating_bar_id("drop_${level}")) { hovered_level = level }
+    }
+    let hint = if hovered_del {
+        "Mark to delete"
+    } else if hovered_level >= 1u8 {
+        rating_hint(hovered_level)
+    } else {
+        mark_hint(s.mark)
+    }
+    v.text_box("mark_hint", hint, ui.Sizing.Fill, ui.Sizing.Fixed(16.0), hint_style)
+}
+
+pub fn apply_photo_mark(mut s: AppState, mark: PhotoMark) {
+    s.mark = mark
+    let path = s.path_input.clone()
+    if path.is_empty() { return }
+    match mark {
+        .None => {
+            let removed = s.ratings.shift_remove(path)
+            match removed {
+                .Some(_) => {}
+                .None => {}
+            }
+        }
+        .Delete => {
+            s.ratings.insert(path, -1i32)
+        }
+        .Rated(level) => {
+            s.ratings.insert(path, level.to_i32())
+        }
+    }
+    s.pending_save_ratings = true
+}
+
+pub fn ratings_store_path() -> str needs { std.sys.Env } {
+    let home = std.sys.Env.var("HOME") ?? ""
+    if home.is_empty() { return "" }
+    std.path.join(home, ".local/share/exifuk/ratings.json")
+}
+
+pub fn load_ratings() -> Map<str, i32> needs { std.sys.Fs, std.sys.Env } {
+    let map: Map<str, i32> = Map.new<str, i32>()
+    let path = ratings_store_path()
+    if path.is_empty() { return map }
+    if !(std.sys.Fs.exists(path) ?? false) { return map }
+    let text = try { std.sys.Fs.read_text(path)? } catch {
+        std.sys.IoError { .. } | std.Malformed { .. } => return map
+    }
+    let store = try { std.json.decode<RatingStore>(text)? } catch {
+        std.json.Bad { .. } => return map
+    }
+    for e in store.ratings {
+        map.insert(e.path.clone(), e.value)
+    }
+    map
+}
+
+pub fn save_ratings(ratings: Map<str, i32>) needs { std.sys.Fs, std.sys.Env } {
+    let path = ratings_store_path()
+    if path.is_empty() { return }
+    let dir = std.path.parent(path) ?? ""
+    if !dir.is_empty() {
+        let made = try { std.sys.Fs.make_dir_all(dir)? } catch {
+            std.sys.IoError { .. } => return
+        }
+        let _ = made
+    }
+    let entries: Vec<RatingEntry> = []
+    for k in ratings.keys_view() {
+        if ratings.lookup(k.clone()) is .Some(v) {
+            entries.push(RatingEntry { path: k.clone(), value: v })
+        }
+    }
+    let text = std.json.encode(RatingStore { ratings: entries })
+    let bytes = std.bytes.of_str(text)
+    let written = try { std.sys.Fs.write_atomic(path, bytes.view_of())? } catch {
+        std.sys.IoError { .. } => return
+    }
+    let _ = written
+}
