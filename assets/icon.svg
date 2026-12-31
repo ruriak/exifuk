@@ -20,12 +20,12 @@
   <circle cx="256.0" cy="238.0" r="178" fill="#171A20" stroke="#3A3F49" stroke-width="10"/>
   <circle cx="256.0" cy="238.0" r="169" fill="none" stroke="#F5A623" stroke-opacity="0.35" stroke-width="2.5"/>
   <circle cx="256.0" cy="238.0" r="158" fill="#0B0C0E"/>
-      <path d="M 256.0 82.0 A 156.0 156.0 0 0 1 391.1 316.0 L 316.0 238.0 L 286.0 186.0 Z" fill="#F5A623" stroke="#14161A" stroke-width="7" stroke-linejoin="round"/>
-      <path d="M 391.1 160.0 A 156.0 156.0 0 0 1 256.0 394.0 L 286.0 290.0 L 316.0 238.0 Z" fill="#D98C14" stroke="#14161A" stroke-width="7" stroke-linejoin="round"/>
-      <path d="M 391.1 316.0 A 156.0 156.0 0 0 1 120.9 316.0 L 226.0 290.0 L 286.0 290.0 Z" fill="#FFBD45" stroke="#14161A" stroke-width="7" stroke-linejoin="round"/>
-      <path d="M 256.0 394.0 A 156.0 156.0 0 0 1 120.9 160.0 L 196.0 238.0 L 226.0 290.0 Z" fill="#E2971D" stroke="#14161A" stroke-width="7" stroke-linejoin="round"/>
-      <path d="M 120.9 316.0 A 156.0 156.0 0 0 1 256.0 82.0 L 226.0 186.0 L 196.0 238.0 Z" fill="#FFC65A" stroke="#14161A" stroke-width="7" stroke-linejoin="round"/>
-      <path d="M 120.9 160.0 A 156.0 156.0 0 0 1 391.1 160.0 L 286.0 186.0 L 226.0 186.0 Z" fill="#C97F10" stroke="#14161A" stroke-width="7" stroke-linejoin="round"/>
+      <path d="M 256.0 82.0 A 156.0 156.0 0 0 1 391.1 316.0 L 316.0 238.0 L 286.0 186.0 Z" fill="#F5A623" stroke="#14161A" stroke-width="10" stroke-linejoin="round"/>
+      <path d="M 391.1 160.0 A 156.0 156.0 0 0 1 256.0 394.0 L 286.0 290.0 L 316.0 238.0 Z" fill="#D98C14" stroke="#14161A" stroke-width="10" stroke-linejoin="round"/>
+      <path d="M 391.1 316.0 A 156.0 156.0 0 0 1 120.9 316.0 L 226.0 290.0 L 286.0 290.0 Z" fill="#FFBD45" stroke="#14161A" stroke-width="10" stroke-linejoin="round"/>
+      <path d="M 256.0 394.0 A 156.0 156.0 0 0 1 120.9 160.0 L 196.0 238.0 L 226.0 290.0 Z" fill="#E2971D" stroke="#14161A" stroke-width="10" stroke-linejoin="round"/>
+      <path d="M 120.9 316.0 A 156.0 156.0 0 0 1 256.0 82.0 L 226.0 186.0 L 196.0 238.0 Z" fill="#FFC65A" stroke="#14161A" stroke-width="10" stroke-linejoin="round"/>
+      <path d="M 120.9 160.0 A 156.0 156.0 0 0 1 391.1 160.0 L 286.0 186.0 L 226.0 186.0 Z" fill="#C97F10" stroke="#14161A" stroke-width="10" stroke-linejoin="round"/>
   <circle cx="256.0" cy="238.0" r="60" fill="#0A0B0D"/>
   <circle cx="256.0" cy="238.0" r="60" fill="none" stroke="#FFCF6E" stroke-opacity="0.35" stroke-width="3"/>
   <g transform="translate(297.62 275.47) rotate(0.0)">
