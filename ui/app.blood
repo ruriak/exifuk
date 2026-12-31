@@ -5,6 +5,12 @@ namespace exifuk
 
 pub const APP_TITLE: str = "EXIFUK"
 
+@derive(Copy, Eq, Show)
+pub enum ExifTab {
+    Basic
+    Complete
+}
+
 pub struct ImageUpload {
     pub rgba: Vec<u8>
     pub w: u64
@@ -20,6 +26,7 @@ pub struct AppState {
     pub image_h: u32
     pub hist: Histogram
     pub hist_mode: HistMode
+    pub exif_tab: ExifTab
     pub editing: Option<u64>
     pub edit_buffer: str
     pub path_input: str
@@ -32,6 +39,7 @@ pub struct AppState {
     pub pending_browse: bool
     pub pending_save: Option<SaveMode>
     pub pending_copy: Option<str>
+    pub pending_paste: bool
     pub pending_upload: Option<ImageUpload>
 }
 
@@ -46,6 +54,8 @@ pub enum Msg {
     CommitEdit
     CancelEdit
     HistogramMode(HistMode)
+    SetExifTab(ExifTab)
+    PasteOpen
     CopyRecipe
     SaveRequested(SaveMode)
 }
@@ -60,6 +70,7 @@ pub fn initial_state() -> AppState {
         image_h: 0u32
         hist: empty_histogram()
         hist_mode: HistMode.Rgb
+        exif_tab: ExifTab.Basic
         editing: Option<u64>.None
         edit_buffer: ""
         path_input: ""
@@ -72,6 +83,7 @@ pub fn initial_state() -> AppState {
         pending_browse: false
         pending_save: Option<SaveMode>.None
         pending_copy: Option<str>.None
+        pending_paste: false
         pending_upload: Option<ImageUpload>.None
     }
 }
@@ -199,6 +211,17 @@ pub fn on_msg(mut s: AppState, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmd
         .HistogramMode(mode) => {
             s.hist_mode = mode
         }
+        .SetExifTab(tab) => {
+            if s.exif_tab != tab {
+                s.editing = Option<u64>.None
+                s.edit_buffer = ""
+            }
+            s.exif_tab = tab
+        }
+        .PasteOpen => {
+            s.confirm_overwrite = false
+            s.pending_paste = true
+        }
         .CopyRecipe => {
             if s.doc.fuji.len() == 0u64 {
                 s.status = "No Fujifilm recipe to copy."
@@ -316,6 +339,7 @@ pub fn draw(s: AppState, mut v: ui.View<Msg>) {
     v.key(ui.KeyIn.Char { ch: 111u32 }, ui.Mods { ctrl: true }, .BrowseRequested)
     v.key(ui.KeyIn.Char { ch: 115u32 }, ui.Mods { ctrl: true }, .SaveRequested(.Copy))
     if s.editing is .None {
+        v.key(ui.KeyIn.Char { ch: 118u32 }, ui.Mods { ctrl: true }, .PasteOpen)
         v.key(ui.KeyIn.Left, ui.Mods {}, .PrevImage)
         v.key(ui.KeyIn.Right, ui.Mods {}, .NextImage)
     }

@@ -93,6 +93,24 @@ pub fn standard_defs() -> Vec<FieldDef> {
     ]
 }
 
+/// Returns true for the essential EXIF fields shown in the Basic tab.
+pub fn is_basic_field(name: str) -> bool {
+    match name {
+        "DateTimeOriginal" | "Make" | "Model" | "LensModel" | "FNumber" | "ExposureTime"
+        | "ISO" | "FocalLength" | "FocalLengthIn35mmFormat" | "ExposureBiasValue"
+        | "Artist" | "Copyright" => true
+        _ => false
+    }
+}
+
+/// Index of a loaded standard field by canonical name.
+pub fn field_index_by_name(doc: ExifDocument, name: str) -> Option<u64> {
+    for i in 0u64..doc.fields.len() {
+        if doc.fields[i].name == name { return .Some(i) }
+    }
+    .None
+}
+
 fn gcd_u64(a_in: u64, b_in: u64) -> u64 {
     let a = a_in
     let b = b_in

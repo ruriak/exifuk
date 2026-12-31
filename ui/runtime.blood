@@ -85,6 +85,27 @@ pub fn run_gui(mut state: AppState) -> u8 needs { ui.WindowHost, std.sys.Fs, std
         if poll_picker(mut picker, mut state) {
             w.invalidate()
         }
+        if state.pending_paste {
+            state.pending_paste = false
+            match sh.clipboard_read() {
+                .Some(raw) => {
+                    if parse_clipboard_path(raw) is .Some(path) {
+                        state.path_input = path.clone()
+                        state.pending_open = .Some(move path)
+                        state.status = "Opening image..."
+                        state.status_is_error = false
+                    } else {
+                        state.status = "Clipboard does not contain a JPEG path."
+                        state.status_is_error = true
+                    }
+                }
+                .None => {
+                    state.status = "Clipboard is empty or unavailable."
+                    state.status_is_error = true
+                }
+            }
+            w.invalidate()
+        }
         let open_req = std.mem.replace<Option<str>>(mut state.pending_open, Option<str>.None)
         if open_req is .Some(path) {
             match load_file_safe(path) {

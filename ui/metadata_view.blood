@@ -34,6 +34,22 @@ pub fn draw_metadata_list(s: AppState, mut v: ui.View<Msg>, p: Palette) {
         font: font(10.5, ui.FACE_MEDIUM)
         ..ui.Style.plain()
     })
+    let basic_tab_style = v.style(ui.Style {
+        bg: .Some(if s.exif_tab is .Basic { p.accent } else { p.surface })
+        color: .Some(if s.exif_tab is .Basic { p.accent_ink } else { p.text })
+        radius: 5.0
+        pad: ui.Insets.xy(9.0, 3.0)
+        font: font(10.5, ui.FACE_MEDIUM)
+        ..ui.Style.plain()
+    })
+    let complete_tab_style = v.style(ui.Style {
+        bg: .Some(if s.exif_tab is .Complete { p.accent } else { p.surface })
+        color: .Some(if s.exif_tab is .Complete { p.accent_ink } else { p.text })
+        radius: 5.0
+        pad: ui.Insets.xy(9.0, 3.0)
+        font: font(10.5, ui.FACE_MEDIUM)
+        ..ui.Style.plain()
+    })
     let divider_style = v.style(ui.Style {
         bg: .Some(p.divider)
         ..ui.Style.plain()
@@ -43,16 +59,42 @@ pub fn draw_metadata_list(s: AppState, mut v: ui.View<Msg>, p: Palette) {
         if !document_has_exif(s.doc) {
             v.text("no_exif", "No EXIF metadata found in this file.", muted_style)
         } else {
-            if s.doc.fields.len() > 0u64 {
-                v.text("std_head", "STANDARD EXIF", section_style)
+            v.row("std_head_row", ui.Box { w: .Fill, h: .Hug, gap: 6.0, align: .Center }) { mut v =>
+                v.text_box("std_head", "STANDARD EXIF", ui.Sizing.Fill, ui.Sizing.Hug, section_style)
+                v.button_styled("tab_basic", "Basic", basic_tab_style, .SetExifTab(.Basic))
+                v.button_styled("tab_complete", "Complete", complete_tab_style, .SetExifTab(.Complete))
+            }
+            if s.exif_tab is .Basic {
+                let visible: Vec<u64> = []
                 for i in 0u64..s.doc.fields.len() {
+                    if is_basic_field(s.doc.fields[i].name) { visible.push(i) }
+                }
+                if visible.len() == 0u64 {
+                    v.text("no_basic", "No basic EXIF fields found in this file.", muted_style)
+                }
+                for k in 0u64..visible.len() {
+                    let i = visible[k]
                     draw_field_row(s, mut v, i, p)
-                    if i + 1u64 < s.doc.fields.len() {
+                    if k + 1u64 < visible.len() {
                         v.rect("std_divider_${i}", ui.Box { w: .Fill, h: .Fixed(1.0), style: divider_style })
                     }
                 }
-                v.spacer("std_section_gap", ui.Sizing.Fill, ui.Sizing.Fixed(12.0))
+            } else {
+                let defs = standard_defs()
+                let k: u64 = 0u64
+                for def in defs {
+                    if field_index_by_name(s.doc, def.name) is .Some(idx) {
+                        draw_field_row(s, mut v, idx, p)
+                    } else {
+                        draw_missing_field_row(def.label, mut v, k, p)
+                    }
+                    if k + 1u64 < defs.len() {
+                        v.rect("std_divider_def_${k}", ui.Box { w: .Fill, h: .Fixed(1.0), style: divider_style })
+                    }
+                    k += 1u64
+                }
             }
+            v.spacer("std_section_gap", ui.Sizing.Fill, ui.Sizing.Fixed(12.0))
             if s.doc.fuji.len() > 0u64 {
                 v.row("fuji_head_row", ui.Box { w: .Fill, h: .Hug, gap: 8.0, align: .Center }) { mut v =>
                     v.text_box("fuji_head", "FUJIFILM X RECIPE", ui.Sizing.Fill, ui.Sizing.Hug, section_style)
@@ -69,6 +111,35 @@ pub fn draw_metadata_list(s: AppState, mut v: ui.View<Msg>, p: Palette) {
             v.spacer("meta_end_gap", ui.Sizing.Fill, ui.Sizing.Fixed(8.0))
         }
     })
+}
+
+fn draw_missing_field_row(label: str, mut v: ui.View<Msg>, k: u64, p: Palette) {
+    let row_style = v.style(ui.Style {
+        bg: .Some(p.panel)
+        radius: 5.0
+        pad: ui.Insets.xy(6.0, 4.0)
+        ..ui.Style.plain()
+    })
+    let label_style = v.style(ui.Style {
+        font: font(11.0, ui.FACE_MEDIUM)
+        color: .Some(p.muted)
+        ..ui.Style.plain()
+    })
+    let missing_style = v.style(ui.Style {
+        font: font(12.0, ui.FACE_REGULAR)
+        color: .Some(p.muted)
+        ..ui.Style.plain()
+    })
+    v.row_at("missing_row", k, ui.Box {
+        w: .Fill
+        h: .Hug
+        gap: 6.0
+        align: .Center
+        style: row_style
+    }) { mut v =>
+        v.text_box("label", label, ui.Sizing.Fixed(132.0), ui.Sizing.Hug, label_style)
+        v.text_box("value", "—", ui.Sizing.Fill, ui.Sizing.Hug, missing_style)
+    }
 }
 
 fn draw_field_row(s: AppState, mut v: ui.View<Msg>, i: u64, p: Palette) {

@@ -46,9 +46,10 @@ re-encoded and stays bit-for-bit identical.
   - **Overwrite Original** atomically replaces the original path.
   - Both are enabled only when there are unsaved edits and always replace only the
     EXIF `APP1` payload.
-- **Open a file** with `exifuk <path>` from the command line, or click the yellow
+- **Open a file** with `exifuk <path>` from the command line, click the yellow
   **Open** button to browse folders and JPEGs with the native GTK file chooser
-  (`zenity`). The top-bar path field shows the current file; edit it and press
+  (`zenity`), or press **Ctrl+V** in the window to open a JPEG path copied from
+  the file manager (plain path or `file://` URI). The top-bar path field shows the current file; edit it and press
   Enter to load a typed path directly.
 
 ## Requirements
@@ -94,7 +95,9 @@ standard EXIF plus a Fujifilm MakerNote, generated for the test suite.
 2. The left pane shows the image; the right strip shows the **HISTOGRAM** (switch
    between **RGB** overlays and **Luma**) and the metadata list.
 3. Expand the scrollable list:
-   - **STANDARD EXIF**: click the field label/value text or its pencil button to edit;
+   - **STANDARD EXIF**: switch between the **Basic** tab (essential shooting fields)
+     and the **Complete** tab (every known tag, missing ones shown as `—`, read-only).
+     Click the field label/value text or its pencil button to edit;
      press **Enter** (or the `+` button) to apply the change, or `x` to cancel.
      Editing accepts the shown value or a forgiving form:
      - text fields: plain text;
@@ -161,4 +164,7 @@ All source, comments, identifiers, UI text, tests and documentation are in
 - The file chooser is provided by `zenity` (the `ui` package has no Linux file-dialog
   bindings); it is spawned asynchronously and polled, so the EXIFUK window stays
   responsive while the dialog is open, even on slow or large folders.
+- Native Drag & Drop from the file manager is not available yet: the Blood `ui`
+  Wayland backend has an empty drop handler and no file-drop event in its ABI.
+  Use **Ctrl+V** with the copied JPEG path (or `Open`) until `pkg/ui` exposes it.
 - Blood is pre-alpha; syntax and package APIs track `v0.0.28`.

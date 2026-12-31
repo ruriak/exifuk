@@ -372,3 +372,43 @@ test "draw renders fuji dividers and unsaved badge with loaded fixture" {
         assert w.rect_of(ui.key("root").child("main").child("image_pane").child("info")).is_some()
     }
 }
+
+test "EXIF tabs default to Basic and Complete shows existing and missing rows" {
+    provide { std.sys.SystemFs, std.sys.SystemEnv } {
+        let loaded = load_image_file("tests/fixtures/fuji_sample.jpg")?
+        let s = initial_state()
+        apply_loaded(mut s, move loaded)
+        assert s.exif_tab is .Basic
+        let ori_idx = field_index_by_name(s.doc, "Orientation") ?? 999u64
+        assert ori_idx < s.doc.fields.len()
+        let w = ui.Scene.open<Msg>(512u64, 1280.0, 800.0)
+        let sh = ui.FakeShell {}
+        let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
+        let meta = ui.key("root").child("main").child("side_pane").child("meta")
+        assert w.rect_of(meta.child("std_row").index(ori_idx)).is_none()
+        let tab_complete = meta.child("std_head_row").child("tab_complete")
+        w.input_with(mut s, ui.Input.Activate { id: tab_complete }, draw, on_msg)
+        assert s.exif_tab is .Complete
+        let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
+        assert w.rect_of(meta.child("std_row").index(ori_idx)).is_some()
+        let defs = standard_defs()
+        let missing_k: u64 = 999u64
+        for k in 0u64..defs.len() {
+            if defs[k].name == "LensMake" { missing_k = k }
+        }
+        assert missing_k < defs.len()
+        assert w.rect_of(meta.child("missing_row").index(missing_k)).is_some()
+        s.editing = .Some(0u64)
+        let _ = on_msg(mut s, Msg.SetExifTab(.Basic), ui.Cmds.new<Msg>())
+        assert s.exif_tab is .Basic
+        assert s.editing is .None
+    }
+}
+
+test "PasteOpen queues clipboard handling and clears overwrite confirm" {
+    let s = initial_state()
+    s.confirm_overwrite = true
+    let _ = on_msg(mut s, Msg.PasteOpen, ui.Cmds.new<Msg>())
+    assert s.pending_paste
+    assert !s.confirm_overwrite
+}

@@ -233,6 +233,35 @@ fn picker_command(current_path: str) -> std.sys.Command needs { std.sys.Env, std
     cmd
 }
 
+fn first_nonempty_line(raw: str) -> str {
+    let start: u64 = 0u64
+    let i: u64 = 0u64
+    while i <= raw.len() {
+        if i == raw.len() || raw.byte(i) == '\n' {
+            let part = raw[start..i].trim()
+            if !part.is_empty() { return part.clone() }
+            start = i + 1u64
+        }
+        i += 1u64
+    }
+    ""
+}
+
+/// Extracts a JPEG path from clipboard text (plain path or `file://` URI).
+pub fn parse_clipboard_path(raw: str) -> Option<str> {
+    let line = first_nonempty_line(raw)
+    if line.is_empty() { return .None }
+    let rest = if line.starts_with("file://") { line[7u64..].clone() } else { line.clone() }
+    let rest = if rest.starts_with("localhost/") { rest[9u64..].clone() } else { rest }
+    let decoded = ""
+    std.enc.push_percent_decode_lossy(mut decoded, rest)
+    let path = decoded.trim().clone()
+    if path.is_empty() { return .None }
+    let low = std.text.ascii_lower_str(path)
+    if !low.ends_with(".jpg") && !low.ends_with(".jpeg") { return .None }
+    .Some(move path)
+}
+
 /// Starts the native GTK file chooser (zenity) without blocking the window loop.
 /// Poll the returned child with `IoChild.try_wait` and finish it with `finish_picker`.
 pub fn start_pick_jpeg_file(current_path: str) -> PickerStart needs { std.sys.Process, std.sys.Env, std.sys.Fs } {
@@ -296,4 +325,13 @@ test "finish_picker maps stdout and exit status without blocking the UI layer" {
             .Picked(_) | .Failed(_) => assert false
         }
     }
+}
+
+test "parse_clipboard_path accepts plain paths and file URIs" {
+    assert parse_clipboard_path("/mnt/Photos/a.jpg") == .Some("/mnt/Photos/a.jpg")
+    assert parse_clipboard_path("file:///mnt/Photos/Fotos%20Fuji%202026/a.JPG") == .Some("/mnt/Photos/Fotos Fuji 2026/a.JPG")
+    assert parse_clipboard_path("  /tmp/b.jpeg  \n/tmp/c.jpg") == .Some("/tmp/b.jpeg")
+    assert parse_clipboard_path("hello world").is_none()
+    assert parse_clipboard_path("").is_none()
+    assert parse_clipboard_path("file:///tmp/doc.txt").is_none()
 }
