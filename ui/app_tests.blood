@@ -569,7 +569,9 @@ test "GPS section falls back to a muted message in Complete tab when file has no
         let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
         let meta = ui.key("root").child("main").child("side_pane").child("meta")
         assert w.rect_of(meta.child("gps_head")).is_none()
-        let _ = on_msg(mut s, Msg.SetExifTab(.Complete), ui.Cmds.new<Msg>())
+        let tab_complete = meta.child("std_head_row").child("tab_complete")
+        w.input_with(mut s, ui.Input.Activate { id: tab_complete }, draw, on_msg)
+        assert s.exif_tab is .Complete
         let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
         assert w.rect_of(meta.child("gps_head")).is_some()
         assert w.rect_of(meta.child("gps_empty")).is_some()
