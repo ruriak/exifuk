@@ -473,3 +473,18 @@ test "draw renders the rating bar and blood drops under the image caption" {
         assert drop_color(1u8) != drop_color(5u8)
     }
 }
+
+test "FUJIFILM CAMERA section renders device metadata separately from the recipe" {
+    provide { std.sys.SystemFs, std.sys.SystemEnv } {
+        let loaded = load_image_file("tests/fixtures/fuji_sample.jpg")?
+        let s = initial_state()
+        apply_loaded(mut s, move loaded)
+        let w = ui.Scene.open<Msg>(512u64, 1280.0, 800.0)
+        let sh = ui.FakeShell {}
+        let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
+        let meta = ui.key("root").child("main").child("side_pane").child("meta")
+        assert w.rect_of(meta.child("fuji_head_row")).is_some()
+        assert w.rect_of(meta.child("fuji_cam_head")).is_some()
+        assert w.rect_of(meta.child("fuji_cam_section_gap")).is_some()
+    }
+}

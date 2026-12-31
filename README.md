@@ -110,7 +110,11 @@ standard EXIF plus a Fujifilm MakerNote, generated for the test suite.
      - exposure bias: `-0.3 EV` or `-0.3`;
      - enum fields: number or label (`Aperture Priority`, `Multi-Segment`,
        `sRGB`, `No Flash`, ...).
-   - **FUJIFILM X RECIPE**: decoded read-only fields.
+   - **FUJIFILM X RECIPE**: decoded read-only recipe fields (film simulation,
+     tone, grain, color chrome, WB, clarity, etc.); **Copy Recipe** copies only
+     these recipe fields.
+   - **FUJIFILM CAMERA**: read-only device metadata from the MakerNote (focus
+     mode, shutter type, shutter count, quality, serial number, etc.).
    - **Rating bar** under the photo: `DEL` marks the photo to delete (blood red) and
      five blood-drop buttons rate it 1–5 with a light-yellow → royal-purple
      gradient; hover shows the hint (`Mark to delete`, `Above average, needs

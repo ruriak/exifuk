@@ -280,3 +280,20 @@ test "exposure mode and orientation enum parsing accepts labels and numbers" {
     }
     assert ok
 }
+
+test "format_fuji_recipe only includes recipe fields up to Clarity" {
+    let jpg = build_fuji_jpeg()
+    let maybe_doc = parse_exif_document("test.jpg", move jpg)?
+    let .Some(doc) = maybe_doc else { assert false; return }
+    let text = format_fuji_recipe(doc.fuji)
+    assert text.contains("Film Simulation: Classic Chrome")
+    assert text.contains("Auto DR: 200%")
+    assert text.contains("Grain Effect: Weak")
+    assert !text.contains("Quality:")
+    assert !text.contains("Faces Detected:")
+    assert !text.contains("Auto Bracketing:")
+    assert !text.contains("Image Generation:")
+    assert is_recipe_field("Clarity")
+    assert !is_recipe_field("FocusMode")
+    assert !is_recipe_field("ShutterType")
+}

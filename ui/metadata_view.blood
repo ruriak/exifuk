@@ -95,18 +95,39 @@ pub fn draw_metadata_list(s: AppState, mut v: ui.View<Msg>, p: Palette) {
                 }
             }
             v.spacer("std_section_gap", ui.Sizing.Fill, ui.Sizing.Fixed(12.0))
-            if s.doc.fuji.len() > 0u64 {
+            let recipe: Vec<u64> = []
+            let camera: Vec<u64> = []
+            for i in 0u64..s.doc.fuji.len() {
+                if is_recipe_field(s.doc.fuji[i].name) {
+                    recipe.push(i)
+                } else {
+                    camera.push(i)
+                }
+            }
+            if recipe.len() > 0u64 {
                 v.row("fuji_head_row", ui.Box { w: .Fill, h: .Hug, gap: 8.0, align: .Center }) { mut v =>
                     v.text_box("fuji_head", "FUJIFILM X RECIPE", ui.Sizing.Fill, ui.Sizing.Hug, section_style)
                     v.button_styled("copy_recipe", "Copy Recipe", copy_style, .CopyRecipe)
                 }
-                for i in 0u64..s.doc.fuji.len() {
+                for k in 0u64..recipe.len() {
+                    let i = recipe[k]
                     draw_fuji_row(s, mut v, i, p)
-                    if i + 1u64 < s.doc.fuji.len() {
+                    if k + 1u64 < recipe.len() {
                         v.rect("fuji_divider_${i}", ui.Box { w: .Fill, h: .Fixed(1.0), style: divider_style })
                     }
                 }
                 v.spacer("fuji_section_gap", ui.Sizing.Fill, ui.Sizing.Fixed(12.0))
+            }
+            if camera.len() > 0u64 {
+                v.text("fuji_cam_head", "FUJIFILM CAMERA", section_style)
+                for k in 0u64..camera.len() {
+                    let i = camera[k]
+                    draw_fuji_row(s, mut v, i, p)
+                    if k + 1u64 < camera.len() {
+                        v.rect("fuji_cam_divider_${i}", ui.Box { w: .Fill, h: .Fixed(1.0), style: divider_style })
+                    }
+                }
+                v.spacer("fuji_cam_section_gap", ui.Sizing.Fill, ui.Sizing.Fixed(12.0))
             }
             v.spacer("meta_end_gap", ui.Sizing.Fill, ui.Sizing.Fixed(8.0))
         }

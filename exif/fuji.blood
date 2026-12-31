@@ -442,11 +442,25 @@ pub fn fuji_fields(maker: [u8]) -> Vec<FujiField> {
     fields
 }
 
+/// True for MakerNote fields that belong to the Fujifilm image recipe (up to Clarity).
+pub fn is_recipe_field(name: str) -> bool {
+    match name {
+        "FilmMode" | "DynamicRange" | "DynamicRangeSetting" | "DevelopmentDynamicRange"
+        | "AutoDynamicRange" | "DRangePriority" | "GrainEffectRoughness" | "GrainEffectSize"
+        | "ColorChromeEffect" | "ColorChromeFXBlue" | "HighlightTone" | "ShadowTone"
+        | "WhiteBalance" | "WhiteBalanceFineTune" | "Sharpness" | "Saturation" | "Contrast"
+        | "NoiseReduction" | "Clarity" => true
+        _ => false
+    }
+}
+
 /// Formats the decoded Fujifilm recipe as a plain-text block ready for the clipboard.
 pub fn format_fuji_recipe(fields: Vec<FujiField>) -> str {
     let out = "Fujifilm X Recipe\n"
     for f in fields {
-        out.push("${f.label}: ${f.value}\n")
+        if is_recipe_field(f.name) {
+            out.push("${f.label}: ${f.value}\n")
+        }
     }
     out
 }
