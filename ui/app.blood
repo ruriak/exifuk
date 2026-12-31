@@ -236,14 +236,16 @@ pub fn on_msg(mut s: AppState, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmd
             s.pending_paste = true
         }
         .ToggleDelete => {
-            let next = match s.mark {
-                .Delete => PhotoMark.None
-                _ => PhotoMark.Delete
+            if s.has_image {
+                let next = match s.mark {
+                    .Delete => PhotoMark.None
+                    _ => PhotoMark.Delete
+                }
+                apply_photo_mark(mut s, next)
             }
-            apply_photo_mark(mut s, next)
         }
         .ToggleRating(level) => {
-            if level >= 1u8 && level <= 5u8 {
+            if s.has_image && level >= 1u8 && level <= 5u8 {
                 let next = match s.mark {
                     .Rated(cur) => if cur == level { PhotoMark.None } else { PhotoMark.Rated(level) }
                     _ => PhotoMark.Rated(level)
@@ -252,7 +254,7 @@ pub fn on_msg(mut s: AppState, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmd
             }
         }
         .ClearMark => {
-            apply_photo_mark(mut s, PhotoMark.None)
+            if s.has_image { apply_photo_mark(mut s, PhotoMark.None) }
         }
         .CopyRecipe => {
             if s.doc.fuji.len() == 0u64 {
@@ -372,6 +374,8 @@ pub fn draw(s: AppState, mut v: ui.View<Msg>) {
     v.key(ui.KeyIn.Char { ch: 115u32 }, ui.Mods { ctrl: true }, .SaveRequested(.Copy))
     if s.editing is .None {
         v.key(ui.KeyIn.Char { ch: 118u32 }, ui.Mods { ctrl: true }, .PasteOpen)
+    }
+    if s.has_image && s.editing is .None {
         v.key(ui.KeyIn.Left, ui.Mods {}, .PrevImage)
         v.key(ui.KeyIn.Right, ui.Mods {}, .NextImage)
         v.key(ui.KeyIn.Char { ch: 49u32 }, ui.Mods {}, .ToggleRating(1u8))
