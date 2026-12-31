@@ -294,10 +294,11 @@ fn draw_image_pane(s: AppState, mut v: ui.View<Msg>, p: Palette, vp: ui.Size) {
             v.text("info", "${base_name(s.path_input)}  |  ${s.image_w} x ${s.image_h}", info_style)
         } else {
             if !s.logo_id.is_none() {
-                v.image("logo_hero", ui.Size { w: 72.0, h: 72.0 }, s.logo_id)
-                v.describe_image("EXIFUK logo: camera lens iris dripping a blood drop")
+                v.image("logo_hero", ui.Size { w: 144.0, h: 144.0 }, s.logo_id)
+                v.on_click(.BrowseRequested)
+                v.describe_image("EXIFUK logo: camera lens iris dripping a blood drop. Click to browse for a picture.")
             }
-            v.text("placeholder", "Click Open to browse a Picture, or pass a path on the command line.", placeholder_style)
+            v.text("placeholder", "Click to browse a Picture", placeholder_style)
         }
     }
 }

@@ -144,10 +144,24 @@ test "draw renders the logo thumbnail in the top bar and empty state" {
     }
     let hero_logo = w.rect_of(ui.key("root").child("main").child("image_pane").child("logo_hero"))
     if hero_logo is .Some(r) {
-        assert r.w == 72.0 && r.h == 72.0
+        assert r.w == 144.0 && r.h == 144.0
     } else {
         assert false
     }
+}
+
+test "clicking the centered logo opens the file browser" {
+    let s = initial_state()
+    let .Some(slot) = ui.ExternalSlot.new(2u32) else { assert false; return }
+    s.logo_id = ui.ImageId.external(slot)
+    let w = ui.Scene.open<Msg>(512u64, 1280.0, 800.0)
+    let sh = ui.FakeShell {}
+    let _ = w.step_with(s, mut sh, ui.OutlineText {}, draw)
+    let hero_id = ui.key("root").child("main").child("image_pane").child("logo_hero")
+    w.input_with(mut s, ui.Input.Activate { id: hero_id }, draw, on_msg)
+    assert s.pending_browse
+    assert s.status == "Choose a JPEG file..."
+    assert !s.status_is_error
 }
 
 test "metadata sections and save buttons have breathing-room spacers" {
