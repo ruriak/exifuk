@@ -3,7 +3,7 @@
 <h1 align="center">EXIFUK</h1>
 
 <br>
-
+<br>
 <img src="assets/icon-256.png" alt="EXIFUK logo" width="128" height="128">
 
 <br>
@@ -24,7 +24,11 @@ tweak standard EXIF fields inline, rate or annotate your picks — and save with
 ever recompressing a single pixel: each save rewrites only the EXIF segment and
 keeps the original image stream byte-for-byte identical.
 
+<br>
+
 ![EXIFUK desktop window with a Fujifilm X-Pro3 JPEG](docs/screenshot.jpg)
+
+<br>
 
 ## Features
 
